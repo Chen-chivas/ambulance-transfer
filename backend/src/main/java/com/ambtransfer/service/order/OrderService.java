@@ -8,10 +8,13 @@ import com.ambtransfer.entity.*;
 import com.ambtransfer.exception.*;
 import com.ambtransfer.security.UserPrincipal;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,15 +27,39 @@ public class OrderService {
     private final CompanyMapper companies;
     private final RatingMapper ratings;
     private final JdbcTemplate jdbc;
+    /** 报价有效期（小时），<= 0 表示不限制 */
+    private final int quoteTtlHours;
+    private final int sweepBatchSize;
 
     public OrderService(OrderMapper orders, QuoteMapper quotes, OrderLogMapper logs, CompanyMapper companies,
-                        RatingMapper ratings, JdbcTemplate jdbc) {
+                        RatingMapper ratings, JdbcTemplate jdbc,
+                        @Value("${app.quote.ttl-hours:24}") int quoteTtlHours,
+                        @Value("${app.quote.sweep-batch-size:200}") int sweepBatchSize) {
         this.orders = orders; this.quotes = quotes; this.logs = logs; this.companies = companies;
         this.ratings = ratings; this.jdbc = jdbc;
+        this.quoteTtlHours = quoteTtlHours; this.sweepBatchSize = sweepBatchSize;
     }
 
     private LocalDate today() { return LocalDate.now(ZoneId.of("Asia/Shanghai")); }
     public record Detail(TransferOrder order, List<Quote> quotes, List<OrderStatusLog> timeline, OrderRating rating) {}
+
+    /**
+     * 填充报价截止与超时标记（计算字段，不入库）。
+     *
+     * <p>只有仍处于 {@code PENDING_QUOTE} / {@code QUOTING} 的订单才有"报价截止"语义，
+     * 其它状态不返回这两个字段，避免前端误显示倒计时。
+     */
+    private void applyQuoteDeadline(TransferOrder order) {
+        if (order == null || order.createdAt == null) return;
+        boolean quoting = "PENDING_QUOTE".equals(order.status) || "QUOTING".equals(order.status);
+        if (!quoting || quoteTtlHours <= 0) {
+            order.quoteDeadline = null;
+            order.quoteExpired = Boolean.FALSE;
+            return;
+        }
+        order.quoteDeadline = order.createdAt.plus(Duration.ofHours(quoteTtlHours));
+        order.quoteExpired = LocalDateTime.now(ZoneId.of("Asia/Shanghai")).isAfter(order.quoteDeadline);
+    }
 
     public PageResult<TransferOrder> list(OrderQuery query, String view, UserPrincipal user) {
         Long companyId = user.companyId();
@@ -42,6 +69,7 @@ public class OrderService {
         for (var item : items) {
             if (List.of("POOL", "MINE", "ASSIGNED").contains(view) && item.assignedCompanyId != null && !companyId.equals(item.assignedCompanyId)) hideAssignment(item);
             if ("DRIVER".equals(view)) { item.myQuoteId = null; item.myAmount = null; item.myQuoteStatus = null; }
+            applyQuoteDeadline(item);
         }
         return new PageResult<>(items, orders.count(query, view, user.id(), companyId, day), query.page, query.size);
     }
@@ -66,6 +94,7 @@ public class OrderService {
             hideAssignment(order);
         }
         boolean driver = "DRIVER".equals(view);
+        applyQuoteDeadline(order);
         return new Detail(order, driver ? List.of() : quotes.list(id, company ? user.companyId() : null, today()),
             logs.list(id, company || driver), ratings.findByOrder(id));
     }
@@ -103,6 +132,7 @@ public class OrderService {
         var order = orders.lock(id);
         if (order == null) throw ApiException.notFound();
         if (!List.of("PENDING_QUOTE", "QUOTING").contains(order.status)) throw new BusinessException("订单已结束报价，请刷新");
+        if (quoteExpired(order)) throw new BusinessException("该订单报价已超过有效期（" + quoteTtlHours + " 小时），不再接受新的报价");
         ensureEligible(user.companyId(), order.serviceLevel);
         var quote = quotes.own(id, user.companyId());
         boolean updating = quote != null;
@@ -125,6 +155,7 @@ public class OrderService {
     public TransferOrder select(long id, OrderRequests.Select request, UserPrincipal user) {
         var order = orders.lock(id);
         if (order == null || orders.owns(id, user.id()) == 0) throw ApiException.notFound();
+        if (quoteExpired(order)) throw new BusinessException("该订单报价已超过有效期（" + quoteTtlHours + " 小时），无法选定车行");
         OrderStateMachine.validate(com.ambtransfer.enums.OrderStatus.valueOf(order.status), com.ambtransfer.enums.OrderStatus.CONFIRMED);
         var winner = quotes.find(id, request.quoteId());
         if (winner == null) throw ApiException.notFound();
@@ -277,5 +308,122 @@ public class OrderService {
         log(id, "COMPLETED", "COMPLETED", "MOCK_USER", user.id(), "RATING",
             "用户评价：" + request.score() + " 星" + (comment == null || comment.isEmpty() ? "" : "，留言：" + comment));
         return ratings.findByOrder(id);
+    }
+
+    /** 订单是否已超过报价有效期。{@code ttlHours <= 0} 表示不限制。 */
+    private boolean quoteExpired(TransferOrder order) {
+        if (quoteTtlHours <= 0 || order == null || order.createdAt == null) return false;
+        return LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
+            .isAfter(order.createdAt.plus(Duration.ofHours(quoteTtlHours)));
+    }
+
+    /**
+     * 关闭已超时的报价订单（由定时任务调用）。
+     *
+     * <p>补上"报价永久有效"的缺口：原先 {@code PENDING_QUOTE} / {@code QUOTING} 订单
+     * 会无限期挂在订单池里，车行反复看到同一批死单，用户也等不到结果。
+     *
+     * <p>实现要点：
+     * <ul>
+     *   <li>不引入 {@code quote_deadline} 列，按 {@code created_at + ttl} 实时判定，
+     *       调整 TTL 后对所有存量订单立即生效；</li>
+     *   <li>逐条用条件更新 {@code WHERE status = 原状态}，并发下只有一方成功；</li>
+     *   <li>日志的 {@code operator_type} 记为 {@code SYSTEM}，与人工取消区分；</li>
+     *   <li>此类订单尚未派车，无需释放车辆。</li>
+     * </ul>
+     *
+     * @return 本次实际关闭的订单数
+     */
+    @Transactional
+    public int closeExpiredQuotes() {
+        if (quoteTtlHours <= 0) return 0;
+        var expired = orders.findExpiredQuoting(quoteTtlHours, sweepBatchSize);
+        int closed = 0;
+        String reason = "报价超时自动关闭（超过 " + quoteTtlHours + " 小时无人中标）";
+        for (var order : expired) {
+            if (orders.cancel(order.id, order.status, reason) == 1) {
+                log(order.id, order.status, "CANCELLED", "SYSTEM", null, "STATUS_CHANGE", reason);
+                closed++;
+            }
+        }
+        return closed;
+    }
+
+    /**
+     * 导出订单为 CSV 文本。
+     *
+     * <p>筛选条件与列表接口完全一致（复用同一条查询），保证"看到什么就导出什么"。
+     * 导出上限 {@value #EXPORT_LIMIT} 行，避免误把全表拉进内存。
+     *
+     * @param view 视图（ADMIN / POOL / MINE / ASSIGNED），决定数据范围与字段裁剪
+     */
+    @Transactional(readOnly = true)
+    public String exportCsv(OrderQuery query, String view, UserPrincipal user) {
+        Long companyId = user.companyId();
+        query.keyword = query.keyword.trim();
+        query.page = 1;
+        query.size = EXPORT_LIMIT;
+        LocalDate day = today();
+        var items = orders.list(query, view, user.id(), companyId, day).stream().map(TransferOrder::new).toList();
+
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("订单号,创建时间,联系人,联系电话,转运起点,转运终点,服务等级,订单状态,")
+          .append("中标车行,已分配车辆,司机,护士,确认金额,实收金额,空驶费,费用备注,取消原因\n");
+        for (var o : items) {
+            if (List.of("POOL", "MINE", "ASSIGNED").contains(view) && o.assignedCompanyId != null && !companyId.equals(o.assignedCompanyId)) {
+                hideAssignment(o);
+            }
+            sb.append(csv(o.orderNo)).append(',')
+              .append(csv(o.createdAt == null ? "" : o.createdAt.toString())).append(',')
+              .append(csv(o.userName)).append(',')
+              .append(csv(maskPhone(o.userPhone))).append(',')
+              .append(csv(o.originAddress)).append(',')
+              .append(csv(o.destAddress)).append(',')
+              .append(csv("BASIC".equals(o.serviceLevel) ? "基础型" : "监护型")).append(',')
+              .append(csv(statusLabel(o.status))).append(',')
+              .append(csv(o.assignedCompanyName == null ? "" : o.assignedCompanyName)).append(',')
+              .append(csv(o.assignedPlateNo == null ? "" : o.assignedPlateNo)).append(',')
+              .append(csv(o.assignedDriverName == null ? "" : o.assignedDriverName)).append(',')
+              .append(csv(o.assignedNurseName == null ? "" : o.assignedNurseName)).append(',')
+              .append(csv(o.finalAmount == null ? "" : o.finalAmount.toPlainString())).append(',')
+              .append(csv(o.actualAmount == null ? "" : o.actualAmount.toPlainString())).append(',')
+              .append(csv(Boolean.TRUE.equals(o.mayChargeEmptyRun) ? "是" : "否")).append(',')
+              .append(csv(o.feeRemark == null ? "" : o.feeRemark)).append(',')
+              .append(csv(o.cancelReason == null ? "" : o.cancelReason)).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 导出上限：CSV 是同步下载，太大既慢又占内存。 */
+    private static final int EXPORT_LIMIT = 5000;
+
+    /** CSV 字段转义：含逗号、引号或换行时用双引号包裹，内部引号翻倍。 */
+    private static String csv(String value) {
+        if (value == null) return "";
+        boolean needQuote = value.indexOf(',') >= 0 || value.indexOf('"') >= 0
+            || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0;
+        String escaped = value.replace("\"", "\"\"");
+        return needQuote ? "\"" + escaped + "\"" : escaped;
+    }
+
+    /** 导出文件里对手机号做脱敏，避免对账表格外泄患者联系方式。 */
+    private static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) return phone == null ? "" : phone;
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    private static String statusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "PENDING_QUOTE" -> "等待报价";
+            case "QUOTING" -> "报价中";
+            case "CONFIRMED" -> "已确认";
+            case "DISPATCHED" -> "已派车";
+            case "EN_ROUTE" -> "前往上车点";
+            case "ARRIVED" -> "已到上车点";
+            case "ON_BOARD" -> "患者已上车";
+            case "COMPLETED" -> "已完成";
+            case "CANCELLED" -> "已取消";
+            default -> status == null ? "" : status;
+        };
     }
 }

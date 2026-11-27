@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { listOrders, accepting, money, orderLabels, orderTime, quoteLabels, type OrderMode, type TransferOrder } from '../api/orders'
+import { ElMessage } from 'element-plus'
+import { listOrders, accepting, downloadOrdersCsv, money, orderLabels, orderTime, quoteLabels, type OrderMode, type TransferOrder } from '../api/orders'
 import { messageOf } from '../api/http'
 import { usePolling } from '../composables/usePolling'
 import OrderDetails from './OrderDetails.vue'
@@ -39,6 +40,25 @@ async function load() {
   finally { if (seq === sequence) loading.value = false }
 }
 function search() { page.value = 1; void load() }
+
+const exporting = ref(false)
+/** 当前筛选条件，导出与列表共用，保证导出内容与页面所见一致 */
+function currentFilters() {
+  const [dateFrom, dateTo] = dateRange.value ?? ['', '']
+  return {
+    keyword: keyword.value, status: status.value, serviceLevel: level.value,
+    dateFrom: dateFrom || '', dateTo: dateTo || '',
+  }
+}
+async function exportCsv() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    await downloadOrdersCsv(props.mode, tab.value, currentFilters())
+    ElMessage.success('已开始下载 CSV（最多 5000 行）')
+  } catch (e) { ElMessage.error(messageOf(e)) }
+  finally { exporting.value = false }
+}
 function open(row: TransferOrder) { selectedId.value = row.id; drawer.value = true }
 async function created(row: TransferOrder) { page.value = 1; keyword.value = ''; status.value = ''; level.value = ''; dateRange.value = null; await load(); open(row) }
 defineExpose({ created, load })
@@ -50,7 +70,7 @@ onUnmounted(() => { sequence++ })
 <template>
   <el-card shadow="never" class="business-card">
     <el-tabs v-if="mode === 'COMPANY'" v-model="tab" @tab-change="search"><el-tab-pane label="可报价订单" name="pool" /><el-tab-pane label="我的报价与中标" name="mine" /></el-tabs>
-    <div class="toolbar"><form class="filter-form order-filter" @submit.prevent="search"><el-input v-model="keyword" placeholder="搜索订单号 / 起点 / 终点" aria-label="搜索订单" clearable maxlength="100" /><el-select v-model="level" placeholder="全部服务等级" aria-label="服务等级筛选" clearable @change="search"><el-option label="基础型" value="BASIC" /><el-option label="监护型" value="MONITORING" /></el-select><el-select v-model="status" placeholder="全部订单状态" aria-label="订单状态筛选" clearable @change="search"><el-option v-for="(label, value) in orderLabels" :key="value" :label="label" :value="value" /></el-select><el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="下单开始日" end-placeholder="下单结束日" aria-label="下单日期范围" style="width:250px" @change="search" /><el-button native-type="submit" :loading="loading">查询</el-button><el-button @click="keyword = ''; status = ''; level = ''; dateRange = null; search()">重置</el-button></form></div>
+    <div class="toolbar"><form class="filter-form order-filter" @submit.prevent="search"><el-input v-model="keyword" placeholder="搜索订单号 / 起点 / 终点" aria-label="搜索订单" clearable maxlength="100" /><el-select v-model="level" placeholder="全部服务等级" aria-label="服务等级筛选" clearable @change="search"><el-option label="基础型" value="BASIC" /><el-option label="监护型" value="MONITORING" /></el-select><el-select v-model="status" placeholder="全部订单状态" aria-label="订单状态筛选" clearable @change="search"><el-option v-for="(label, value) in orderLabels" :key="value" :label="label" :value="value" /></el-select><el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="下单开始日" end-placeholder="下单结束日" aria-label="下单日期范围" style="width:250px" @change="search" /><el-button native-type="submit" :loading="loading">查询</el-button><el-button @click="keyword = ''; status = ''; level = ''; dateRange = null; search()">重置</el-button><el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button></form></div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="form-alert"><el-button text @click="load">重试</el-button></el-alert>
     <el-table v-loading="loading" :data="rows" stripe empty-text="暂无符合条件的订单">
       <el-table-column label="订单 / 创建时间" min-width="215"><template #default="{ row }"><el-button link type="primary" class="order-number" @click="open(row)">{{ row.orderNo }}</el-button><p>{{ orderTime(row.createdAt) }}</p></template></el-table-column>

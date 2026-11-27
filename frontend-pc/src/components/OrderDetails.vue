@@ -49,7 +49,9 @@ const canRate = computed(() => detail.value ? ratable(props.mode, detail.value.o
 
 const companyView = computed(() => props.mode === 'COMPANY' || props.mode === 'DISPATCH')
 const ownQuote = computed(() => companyView.value ? detail.value?.quotes[0] : undefined)
-const canBid = computed(() => props.mode === 'COMPANY' && detail.value && accepting(detail.value.order.status) && (!ownQuote.value || (ownQuote.value.status === 'PENDING' && ownQuote.value.eligible)))
+const canBid = computed(() => props.mode === 'COMPANY' && detail.value && accepting(detail.value.order.status)
+  && !detail.value.order.quoteExpired
+  && (!ownQuote.value || (ownQuote.value.status === 'PENDING' && ownQuote.value.eligible)))
 let sequence = 0
 async function load() {
   const seq = ++sequence
@@ -156,6 +158,10 @@ onUnmounted(() => { sequence++ })
     <template v-if="detail">
       <div class="order-detail-heading"><div><span class="eyebrow">{{ detail.order.orderNo }}</span><h2>{{ orderLabels[detail.order.status] }}</h2></div><div class="heading-actions"><el-button v-if="canRate" type="warning" :disabled="!!error || loading" @click="openRating">评价服务</el-button><el-button v-if="canSettle" type="success" :disabled="!!error || loading" @click="openSettle">费用结算</el-button><el-button v-if="canCancel" type="danger" plain :disabled="!!error || loading" @click="openCancel">取消订单</el-button><el-button :loading="loading" :disabled="selecting || saving || operating || dispatchBusy" @click="load">刷新详情</el-button></div></div>
       <el-alert v-if="detail.order.status === 'CANCELLED'" :title="`订单已取消：${detail.order.cancelReason || '未填写原因'}`" type="error" show-icon :closable="false" class="form-alert" />
+      <el-alert v-if="detail.order.quoteExpired" type="warning" show-icon :closable="false" class="form-alert"
+        :title="`报价已于 ${orderTime(detail.order.quoteDeadline || detail.order.createdAt)} 截止，不再接受新报价`">
+        系统会在下一次扫描时自动关闭该订单；如需继续转运，请重新下单。
+      </el-alert>
       <el-alert v-if="detail.order.actualAmount !== null" type="success" show-icon :closable="false" class="form-alert"
         :title="`费用已结算：报价 ${money(detail.order.finalAmount)} → 实收 ${money(detail.order.actualAmount)}${detail.order.mayChargeEmptyRun ? '（含空驶费）' : ''}`">
         {{ detail.order.feeRemark || '实收与报价一致，无差额说明' }}
@@ -165,7 +171,7 @@ onUnmounted(() => { sequence++ })
         {{ detail.rating.comment || '用户未填写评价内容' }}
       </el-alert>
       <div v-if="detail.order.status === 'CONFIRMED'" class="confirmation-panel"><strong>已选定 {{ detail.order.assignedCompanyName }}</strong><span>确认金额 {{ money(detail.order.finalAmount) }} · 等待车行派车</span></div>
-      <el-descriptions :column="1" border class="order-descriptions"><el-descriptions-item label="联系人">{{ detail.order.userName }} · {{ detail.order.userPhone }}</el-descriptions-item><el-descriptions-item label="转运起点">{{ detail.order.originAddress }}</el-descriptions-item><el-descriptions-item label="转运终点">{{ detail.order.destAddress }}</el-descriptions-item><el-descriptions-item label="服务等级">{{ detail.order.serviceLevel === 'BASIC' ? '基础型' : '监护型' }}</el-descriptions-item><el-descriptions-item label="患者备注">{{ detail.order.patientNote || '无' }}</el-descriptions-item><el-descriptions-item label="创建时间">{{ orderTime(detail.order.createdAt) }}</el-descriptions-item></el-descriptions>
+      <el-descriptions :column="1" border class="order-descriptions"><el-descriptions-item label="联系人">{{ detail.order.userName }} · {{ detail.order.userPhone }}</el-descriptions-item><el-descriptions-item label="转运起点">{{ detail.order.originAddress }}</el-descriptions-item><el-descriptions-item label="转运终点">{{ detail.order.destAddress }}</el-descriptions-item><el-descriptions-item label="服务等级">{{ detail.order.serviceLevel === 'BASIC' ? '基础型' : '监护型' }}</el-descriptions-item><el-descriptions-item label="患者备注">{{ detail.order.patientNote || '无' }}</el-descriptions-item><el-descriptions-item v-if="detail.order.quoteDeadline" label="报价截止">{{ orderTime(detail.order.quoteDeadline) }}</el-descriptions-item><el-descriptions-item label="创建时间">{{ orderTime(detail.order.createdAt) }}</el-descriptions-item></el-descriptions>
       <el-descriptions v-if="detail.order.assignedVehicleId" :column="1" border class="order-descriptions"><el-descriptions-item label="派车车辆">{{ detail.order.assignedPlateNo }}</el-descriptions-item><el-descriptions-item label="任务司机">{{ detail.order.assignedDriverName }}</el-descriptions-item><el-descriptions-item label="随车护士">{{ detail.order.assignedNurseName || '未配备' }}</el-descriptions-item></el-descriptions>
       <DispatchForm v-if="mode === 'DISPATCH' && detail.order.status === 'CONFIRMED' && !error" :order="detail.order" @changed="dispatched" @busy="dispatchBusy = $event" />
       <div v-if="driverAction" class="confirmation-panel"><strong>下一步：{{ driverAction.label }}</strong><el-button type="primary" :loading="operating" :disabled="!!error || loading" @click="advance">{{ driverAction.label }}</el-button></div>
@@ -176,7 +182,7 @@ onUnmounted(() => { sequence++ })
         <div class="quote-card-top"><strong>{{ quote.companyName }}</strong><el-tag :type="quote.status === 'WON' ? 'success' : quote.status === 'LOST' ? 'info' : 'warning'">{{ quoteLabels[quote.status] }}</el-tag></div>
         <div class="quote-amount">{{ money(quote.amount) }}</div><p>{{ quote.remark || '暂无报价说明' }}</p><small>更新于 {{ orderTime(quote.updatedAt) }}</small>
         <p v-if="!quote.eligible && accepting(detail.order.status)" class="quote-unavailable">当前资质或车辆条件不满足，暂不可选</p>
-        <el-button v-if="mode === 'MOCK' && detail.order.status === 'QUOTING' && quote.status === 'PENDING'" type="primary" :disabled="!quote.eligible || !!error || selecting" :loading="selecting" @click="select(quote)">选择该报价</el-button>
+        <el-button v-if="mode === 'MOCK' && detail.order.status === 'QUOTING' && quote.status === 'PENDING' && !detail.order.quoteExpired" type="primary" :disabled="!quote.eligible || !!error || selecting" :loading="selecting" @click="select(quote)">选择该报价</el-button>
       </div>
       </template>
       <div class="section-heading"><h2>订单记录</h2><span>时间按本地时区显示</span></div>

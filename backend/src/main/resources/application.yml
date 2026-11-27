@@ -34,3 +34,13 @@ app:
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  quote:
+    # 报价有效期（小时）：订单创建后超过该时长仍无人选中，将被自动关闭。
+    # 设为 0 或负数表示不限制（订单可无限期等待报价）。
+    ttl-hours: ${QUOTE_TTL_HOURS:24}
+    # 定时扫描间隔（毫秒）。仅在 ttl-hours > 0 时生效。
+    sweep-interval-ms: ${QUOTE_SWEEP_INTERVAL_MS:60000}
+    # 首次扫描延迟（毫秒）：错开应用启动高峰，避免启动瞬间就抢数据库连接
+    sweep-initial-delay-ms: ${QUOTE_SWEEP_INITIAL_DELAY_MS:30000}
+    # 单次扫描最多处理的订单数，避免一次事务过大
+    sweep-batch-size: ${QUOTE_SWEEP_BATCH_SIZE:200}

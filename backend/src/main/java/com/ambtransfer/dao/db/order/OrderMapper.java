@@ -94,4 +94,25 @@ public interface OrderMapper {
     /** 判断订单是否已结算，用于给出比"状态已变化"更准确的错误提示。 */
     @Select("SELECT COUNT(*) FROM dbo.transfer_order WHERE id = #{id} AND actual_amount IS NOT NULL")
     int settled(long id);
+
+    /**
+     * 查询报价已超时、仍停留在待报价/报价中的订单。
+     *
+     * <p>超时判定不落库、按 {@code created_at + ttl} 实时计算，避免为"截止时间"再引入一列
+     * （引入列后一旦调整 TTL，存量订单的截止时间会与配置脱节）。
+     *
+     * <p>注意：本条 {@code @Select} <b>没有</b> {@code <script>} 包裹，MyBatis 不会按 XML 解析，
+     * 因此这里必须写普通的 {@code <}，而不是 {@code &lt;} ——
+     * 与 {@code FILTER} 那种会被塞进 {@code <script>} 的片段规则相反。
+     *
+     * <p>走 {@code IX_order_pool(status, service_level, created_at)} 的前缀，代价可控。
+     */
+    @Select("""
+        SELECT TOP (#{batchSize}) id, status, created_at
+        FROM dbo.transfer_order
+        WHERE status IN ('PENDING_QUOTE', 'QUOTING')
+          AND created_at < DATEADD(HOUR, -#{ttlHours}, SYSUTCDATETIME())
+        ORDER BY id
+        """)
+    List<TransferOrder> findExpiredQuoting(@Param("ttlHours") int ttlHours, @Param("batchSize") int batchSize);
 }

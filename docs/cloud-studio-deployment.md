@@ -230,6 +230,11 @@ cd frontend-pc && npm run dev
 | `POST /api/admin/orders/{id}/cancel` | ADMIN | 取消订单并释放车辆 |
 | `POST /api/admin/orders/{id}/settle` | ADMIN | 费用结算 |
 | `POST /api/mock/orders/{id}/rating` | ADMIN | 订单评价 |
+| `GET /api/admin/orders/export` | ADMIN | 导出 CSV（带 BOM） |
+| `GET /api/company/orders/export?tab=mine` | DISPATCHER | 车行导出 CSV |
+
+> 报价有效期由环境变量 `QUOTE_TTL_HOURS` 控制（默认 24 小时，设 0 关闭自动超时）。
+> 云端演示若不想让订单被自动关闭，在 `run-backend.sh` 里加 `export QUOTE_TTL_HOURS=0`。
 
 > 权限规则见 `SecurityConfig.java`：**默认 `anyRequest().denyAll()`**，
 > 白名单显式放行，属于安全的默认拒绝设计。

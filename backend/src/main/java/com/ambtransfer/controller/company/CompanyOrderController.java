@@ -1,12 +1,16 @@
 package com.ambtransfer.controller.company;
 
+import com.ambtransfer.controller.CsvResponses;
 import com.ambtransfer.dto.request.*;
 import com.ambtransfer.dto.response.PageResult;
 import com.ambtransfer.entity.*;
+import com.ambtransfer.exception.BusinessException;
 import com.ambtransfer.security.UserPrincipal;
 import com.ambtransfer.service.order.OrderService;
 import com.ambtransfer.service.order.DispatchService;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,6 +23,25 @@ public class CompanyOrderController {
 
     @GetMapping("/assigned")
     public PageResult<TransferOrder> assigned(@Valid @ModelAttribute OrderQuery query, @AuthenticationPrincipal UserPrincipal user) { return orders.list(query, "ASSIGNED", user); }
+
+    /**
+     * 导出本车行相关订单为 CSV。
+     *
+     * @param tab pool=可报价订单，mine=我的报价，assigned=派车调度（默认）
+     */
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(@Valid @ModelAttribute OrderQuery query,
+                                         @RequestParam(defaultValue = "assigned") String tab,
+                                         @AuthenticationPrincipal UserPrincipal user) {
+        String view = switch (tab) {
+            case "pool" -> "POOL";
+            case "mine" -> "MINE";
+            case "assigned" -> "ASSIGNED";
+            default -> throw new BusinessException("不支持的导出范围：" + tab);
+        };
+        String csv = orders.exportCsv(query, view, user);
+        return CsvResponses.download(csv, "company-orders-" + LocalDate.now() + ".csv");
+    }
 
     @GetMapping("/{id}/resources")
     public DispatchService.Resources resources(@PathVariable long id, @AuthenticationPrincipal UserPrincipal user) { return dispatch.resources(id, user); }

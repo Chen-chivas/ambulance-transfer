@@ -17,6 +17,7 @@ public class TransferOrder {
         finalAmount=source.finalAmount;
         actualAmount=source.actualAmount; feeRemark=source.feeRemark;
         mayChargeEmptyRun=source.mayChargeEmptyRun; cancelReason=source.cancelReason;
+        quoteDeadline=source.quoteDeadline; quoteExpired=source.quoteExpired;
         createdAt=source.createdAt; updatedAt=source.updatedAt;
         myQuoteId=source.myQuoteId; myAmount=source.myAmount; myQuoteStatus=source.myQuoteStatus;
     }
@@ -46,6 +47,15 @@ public class TransferOrder {
     public Boolean mayChargeEmptyRun;
     /** 取消原因，仅在 status = CANCELLED 时有值 */
     public String cancelReason;
+    /**
+     * 报价截止时间（计算字段，不入库）。
+     *
+     * <p>由 {@code created_at + app.quote.ttl-hours} 实时推导，避免为截止时间单独建列：
+     * 建列后一旦调整 TTL，存量订单的截止时间会与配置脱节。
+     */
+    public LocalDateTime quoteDeadline;
+    /** 是否已超过报价截止时间（计算字段，仅在待报价/报价中阶段有意义） */
+    public Boolean quoteExpired;
     public LocalDateTime createdAt;
     public LocalDateTime updatedAt;
     public Long myQuoteId;

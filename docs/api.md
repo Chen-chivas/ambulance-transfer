@@ -173,6 +173,24 @@
 
 趋势查询用 CTE 生成连续 7 天，无订单的日期补 0，便于前端直接绘图。`winRate` = 中标报价数 / 总报价数，分母为 0 时返回 0。`/company/stats` 只返回本车行数据，调度员无法获取其他车行的经营指标。
 
+## 报价有效期与订单导出
+
+```jsonc
+// 订单对象在待报价/报价中阶段额外返回两个计算字段（不落库）
+{
+  "quoteDeadline": "2026-11-27T03:27:53.341",  // created_at + app.quote.ttl-hours
+  "quoteExpired": true                          // 是否已超过截止时间
+}
+
+// GET /admin/orders/export?keyword=&status=&serviceLevel=&dateFrom=&dateTo=
+// GET /company/orders/export?tab=pool|mine|assigned&... —— 筛选参数与列表接口一致
+// 响应：text/csv;charset=UTF-8，带 UTF-8 BOM，Content-Disposition 指定文件名
+```
+
+报价有效期由 `app.quote.ttl-hours` 控制（默认 24，设为 0 或负数表示不限制）。超时判定按 `created_at + ttl` 实时计算，不引入额外列，调整配置后对存量订单立即生效。超时后：`POST /company/orders/{id}/quotes` 与 `POST /mock/orders/{id}/select` 均返回 409；由后台任务 `QuoteExpiryTask` 每 `app.quote.sweep-interval-ms`（默认 60 秒）扫描一次，把超时订单置为 `CANCELLED`，取消原因为「报价超时自动关闭」，时间轴操作者记为 `SYSTEM`。此类订单尚未派车，无需释放车辆。
+
+导出上限 5000 行，按当前筛选条件导出，保证"看到什么就导出什么"。**联系电话在导出文件中脱敏**（`139****7777`），避免对账表格外泄患者联系方式。CSV 字段含逗号或引号时自动加引号转义。
+
 ## 后续规划（尚不可调用）
 
 | 模块 | 接口方向 |

@@ -1,5 +1,6 @@
 import { query, type Page } from './business'
-import { request } from './http'
+import { ApiError, request } from './http'
+import { token } from './session'
 
 export const orderLabels = { PENDING_QUOTE: '等待报价', QUOTING: '报价中', CONFIRMED: '已确认', DISPATCHED: '已派车', EN_ROUTE: '前往上车点', ARRIVED: '已到上车点', ON_BOARD: '患者已上车', COMPLETED: '已完成', CANCELLED: '已取消' }
 export type OrderStatus = keyof typeof orderLabels
@@ -20,6 +21,10 @@ export interface TransferOrder {
   mayChargeEmptyRun: boolean | null
   /** 取消原因，仅在已取消时有值 */
   cancelReason: string | null
+  /** 报价截止时间（计算字段），仅在待报价/报价中阶段有值 */
+  quoteDeadline: string | null
+  /** 是否已超过报价截止时间 */
+  quoteExpired: boolean | null
   createdAt: string; updatedAt: string
 }
 export interface Quote { id: number; companyId: number; companyName: string; amount: number; remark: string | null; status: keyof typeof quoteLabels; eligible: boolean; updatedAt: string }
@@ -67,4 +72,37 @@ export const rateOrder = (id: number, payload: { score: number; comment: string 
 export function stars(score: number) {
   const n = Math.max(0, Math.min(5, Math.round(Number(score) || 0)))
   return '★'.repeat(n) + '☆'.repeat(5 - n)
+}
+
+/**
+ * 下载订单 CSV。
+ *
+ * 不能走 request()，因为它只解析 JSON；这里直接 fetch 拿 Blob 并用临时 <a> 触发下载。
+ * 筛选条件与列表接口共用，保证"看到什么就导出什么"。
+ */
+export async function downloadOrdersCsv(mode: OrderMode, tab: string, params: Record<string, string | number>) {
+  const qs = query(params)
+  const path = mode === 'ADMIN'
+    ? `/api/admin/orders/export?${qs}`
+    : `/api/company/orders/export?${qs}&tab=${encodeURIComponent(tab)}`
+  const response = await fetch(path, {
+    headers: { Authorization: `Bearer ${token.value}` },
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined)
+    throw new ApiError(body?.message || `导出失败（${response.status}）`, response.status)
+  }
+  const blob = await response.blob()
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const matched = /filename="?([^";]+)"?/.exec(disposition)
+  const filename = matched ? matched[1] : `orders-${new Date().toISOString().slice(0, 10)}.csv`
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
