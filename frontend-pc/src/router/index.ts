@@ -11,6 +11,7 @@ export const navigation: { path: string; title: string; roles: Role[]; descripti
   { path: '/company/orders', title: '订单池', roles: ['DISPATCHER'], description: '匹配转运需求，提交报价并查看选标结果。' },
   { path: '/company/staff', title: '人员管理', roles: ['DISPATCHER'], description: '维护司机、护士及证书资料。' },
   { path: '/company/dispatch', title: '派车调度', roles: ['DISPATCHER'], description: '分配车辆、司机与护士并跟进转运。' },
+  { path: '/company/stats', title: '经营统计', roles: ['DISPATCHER'], description: '本车行中标率、履约量、收入与用户评价。' },
   { path: '/driver/tasks', title: '司机任务', roles: ['DRIVER'], description: '记录出发、到达、上车和送达节点。' },
   { path: '/mock/order', title: '模拟下单', roles: ['ADMIN'], description: '模拟转运下单、等待报价与选择车行。' },
 ]
@@ -30,6 +31,7 @@ const router = createRouter({
         : item.path === '/company/orders' ? () => import('../views/company/OrderPool.vue')
         : item.path === '/company/staff' ? () => import('../views/company/Staff.vue')
         : item.path === '/company/dispatch' ? () => import('../views/company/Dispatch.vue')
+        : item.path === '/company/stats' ? () => import('../views/company/Stats.vue')
         : item.path === '/driver/tasks' ? () => import('../views/driver/Tasks.vue')
         : item.path === '/admin/orders' ? () => import('../views/admin/Orders.vue')
         : item.path === '/mock/order' ? () => import('../views/mock/MockOrders.vue')

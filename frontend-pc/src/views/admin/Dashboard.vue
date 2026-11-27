@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useSystemStore } from '../../stores/system'
 import { request, messageOf } from '../../api/http'
 import type { Overview } from '../../api/business'
-import { money, orderLabels, type OrderStatus } from '../../api/orders'
+import { money, orderLabels, stars, type OrderStatus } from '../../api/orders'
 
 const system = useSystemStore()
 const stats = ref<Overview | null>(null)
@@ -17,7 +17,7 @@ interface OrderSummary {
 }
 interface StatusSlice { status: OrderStatus; total: number }
 interface TrendPoint { day: string; orders: number; completed: number; cancelled: number }
-interface RankRow { companyId: number; companyName: string; wonOrders: number; quotedRevenue: number; actualRevenue: number }
+interface RankRow { companyId: number; companyName: string; wonOrders: number; quotedRevenue: number; actualRevenue: number; avgScore: number; ratingCount: number }
 interface OrderOverview {
   summary: OrderSummary
   statusDistribution: StatusSlice[]
@@ -120,7 +120,7 @@ const stages = [
   <el-card shadow="never">
     <el-empty v-if="!ranking.length" description="暂无中标记录" :image-size="70" />
     <div v-for="row in ranking" :key="row.companyId" class="rank-row">
-      <span class="name">{{ row.companyName }}</span>
+      <span class="name">{{ row.companyName }}<small v-if="row.ratingCount" style="margin-left:8px;color:#b8860b">{{ stars(row.avgScore) }}</small></span>
       <span class="count">{{ row.wonOrders }} 单 · 实收 {{ money(row.actualRevenue ?? null) }}</span>
     </div>
   </el-card>

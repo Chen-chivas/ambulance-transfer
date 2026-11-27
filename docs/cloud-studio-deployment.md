@@ -186,6 +186,32 @@ cd /workspace/ambulance-transfer/frontend-pc && npm run dev
 > 若工作空间被**完全销毁重建**，则需要从「二、部署步骤」第 1 步重新开始
 > （JDK、容器、数据库都会丢失）。
 
+### 拉取新版本代码后（含数据库变更）
+
+`scripts/sqlserver/02-add-order-rating.sql` 新增了订单评价表，
+**必须先执行迁移再启动后端**，否则访问订单详情会因缺表而报错。
+
+```bash
+cd /workspace/ambulance-transfer
+git pull
+
+# 1. 执行数据库迁移（脚本幂等，可重复执行）
+docker cp scripts/sqlserver/02-add-order-rating.sql sqlserver:/tmp/
+docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd \
+  -S localhost -U sa -P 'Ambulance@2026' -C -b -f 65001 -i /tmp/02-add-order-rating.sql
+
+# 2. 重新编译后端
+cd backend
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 mvn -DskipTests package
+cd ..
+
+# 3. 重启后端（终端 A）
+bash /workspace/ambulance-transfer/run-backend.sh
+
+# 4. 重启前端（终端 B，依赖未变时可跳过 npm ci）
+cd frontend-pc && npm run dev
+```
+
 ---
 
 ## 五、验证接口清单
@@ -199,6 +225,11 @@ cd /workspace/ambulance-transfer/frontend-pc && npm run dev
 | `GET /api/admin/**` | ADMIN | 管理员接口 |
 | `GET /api/company/**` | DISPATCHER | 调度员接口 |
 | `GET /api/driver/**` | DRIVER | 司机接口 |
+| `GET /api/admin/overview/orders` | ADMIN | 订单统计看板 |
+| `GET /api/company/stats` | DISPATCHER | 车行经营看板 |
+| `POST /api/admin/orders/{id}/cancel` | ADMIN | 取消订单并释放车辆 |
+| `POST /api/admin/orders/{id}/settle` | ADMIN | 费用结算 |
+| `POST /api/mock/orders/{id}/rating` | ADMIN | 订单评价 |
 
 > 权限规则见 `SecurityConfig.java`：**默认 `anyRequest().denyAll()`**，
 > 白名单显式放行，属于安全的默认拒绝设计。

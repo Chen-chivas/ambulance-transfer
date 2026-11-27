@@ -119,11 +119,66 @@
 
 司机仅能查询和推进本人且同车行的指派任务；不可跳步或重复推进。详情的 quotes 为空，不返回报价费用日志，列表的 myQuoteId/myAmount/myQuoteStatus 为空。订单指派字段包含 assignedVehicleId/assignedDriverId/assignedNurseId、assignedPlateNo/assignedDriverName/assignedNurseName。落标车行的订单列表和详情隐藏中标车行的车辆及人员指派字段。
 
+## 取消、费用结算与评价
+
+```jsonc
+// POST /admin/orders/{id}/cancel —— 管理员取消，可作用于途中订单
+// POST /mock/orders/{id}/cancel  —— 下单人取消，仅限未派车订单
+{"reason": "患者家属临时取消转运，改为自行送医"}
+
+// POST /admin/orders/{id}/settle   —— 管理员结算
+// POST /company/orders/{id}/settle —— 中标车行调度员结算
+{"actualAmount": 750.00, "emptyRunFee": true, "feeRemark": "实际里程较短，让利 50 元，另收空驶费"}
+
+// POST /mock/orders/{id}/rating -> 201，返回评价
+{"score": 5, "comment": "司机准时到达，车内干净"}
+```
+
+取消原因必填（最多 500 字），写入 `transfer_order.cancel_reason` 并记入订单时间轴。下单人只能取消 `PENDING_QUOTE/QUOTING/CONFIRMED`；管理员可额外取消 `DISPATCHED/EN_ROUTE/ARRIVED`。`ON_BOARD` 之后状态机禁止取消。已派车订单取消时，车辆由 `TASK` 放回 `IDLE`，人员由 `activeTasks` 按订单状态自动释放。重复取消或对已结束订单取消返回 409。
+
+费用结算仅对 `COMPLETED` 且尚未结算的订单生效，条件更新保证只能提交一次。实收金额可为 0 但不得为负；实收与报价不一致时 `feeRemark` 必填，否则返回 409。写入 `actual_amount`、`may_charge_empty_run`、`fee_remark`。
+
+评价仅限下单人对 `COMPLETED` 订单提交，`score` 为 1-5，`comment` 最多 500 字；每个订单只能评价一次（数据库唯一约束兜底），重复提交返回 409。评价写入订单时间轴（`event_type=RATING`）。
+
+订单详情结构扩展为 `{order,quotes,timeline,rating}`，`rating` 在未评价时为 `null`。订单对象新增 `actualAmount`、`feeRemark`、`mayChargeEmptyRun`、`cancelReason` 四个字段。
+
+订单列表在上述基础上新增 `dateFrom`、`dateTo`（格式 `yyyy-MM-dd`，按 `created_at` 的日期过滤，留空表示不限），格式非法返回 400。
+
+## 统计接口
+
+```jsonc
+// GET /admin/overview/orders —— 平台看板
+{
+  "summary": {"totalOrders":128,"completedOrders":96,"cancelledOrders":7,"activeOrders":25,
+               "settledOrders":90,"quotedRevenue":48200.00,"actualRevenue":47560.00},
+  "statusDistribution": [{"status":"COMPLETED","total":96}],
+  "dailyTrend": [{"day":"2026-11-21","orders":12,"completed":9,"cancelled":1}],
+  "companyRanking": [{"companyId":2,"companyName":"康宁转运","wonOrders":38,
+                       "quotedRevenue":19000.00,"actualRevenue":18750.00,
+                       "avgScore":4.62,"ratingCount":21}]
+}
+// GET /admin/overview/orders/trend —— 仅趋势
+// GET /company/stats —— 车行经营看板，按当前账号 companyId 过滤
+{
+  "company": {"id":2,"name":"康宁转运","auditStatus":"APPROVED","licenseExpireAt":"2027-12-31"},
+  "orders": {"wonOrders":38,"completedOrders":31,"cancelledOrders":2,"activeOrders":5,
+              "settledOrders":30,"quotedRevenue":19000.00,"actualRevenue":18750.00},
+  "quotes": {"bidCount":52,"wonQuotes":38,"lostQuotes":12,"pendingQuotes":2},
+  "winRate": 73.1,
+  "rating": {"ratingCount":21,"avgScore":4.62,"score5":14,"score4":5,"score3":2,"score2":0,"score1":0},
+  "recentRatings": [{"id":9,"score":5,"comment":"司机准时","createdAt":"...","orderNo":"TR...","userName":"张先生"}],
+  "dailyTrend": [{"day":"2026-11-21","orders":3,"revenue":1500.00}]
+}
+```
+
+趋势查询用 CTE 生成连续 7 天，无订单的日期补 0，便于前端直接绘图。`winRate` = 中标报价数 / 总报价数，分母为 0 时返回 0。`/company/stats` 只返回本车行数据，调度员无法获取其他车行的经营指标。
+
 ## 后续规划（尚不可调用）
 
 | 模块 | 接口方向 |
 | --- | --- |
-| 订单统计 | /admin/stats |
-| 取消 | 模拟用户取消、取消原因与资源释放 |
+| 地图与路径 | 真实里程、预计到达时间 |
+| 支付 | 在线支付与对账 |
+| 小程序 | 授权登录与下单 |
 
 地图路径、支付和小程序授权仍暂缓。

@@ -23,8 +23,10 @@ export interface TransferOrder {
   createdAt: string; updatedAt: string
 }
 export interface Quote { id: number; companyId: number; companyName: string; amount: number; remark: string | null; status: keyof typeof quoteLabels; eligible: boolean; updatedAt: string }
-export interface OrderLog { id: number; fromStatus: OrderStatus | null; toStatus: OrderStatus; eventType: 'STATUS_CHANGE' | 'FEE_CHANGE'; remark: string; createdAt: string }
-export interface OrderDetail { order: TransferOrder; quotes: Quote[]; timeline: OrderLog[] }
+export interface OrderLog { id: number; fromStatus: OrderStatus | null; toStatus: OrderStatus; eventType: 'STATUS_CHANGE' | 'FEE_CHANGE' | 'RATING'; remark: string; createdAt: string }
+/** 订单评价：转运完成后由下单人对中标车行评分。 */
+export interface OrderRating { id: number; orderId: number; score: number; comment: string | null; createdAt: string }
+export interface OrderDetail { order: TransferOrder; quotes: Quote[]; timeline: OrderLog[]; rating: OrderRating | null }
 export const orderBase = (mode: OrderMode) => mode === 'MOCK' ? '/mock/orders' : mode === 'ADMIN' ? '/admin/orders' : mode === 'DRIVER' ? '/driver/tasks' : '/company/orders'
 export const listOrders = (mode: OrderMode, tab: string, params: Record<string, string | number>) => request<Page<TransferOrder>>(`${orderBase(mode)}${mode === 'COMPANY' ? `/${tab}` : mode === 'DISPATCH' ? '/assigned' : ''}?${query(params)}`)
 export function money(value: number | null) { return value === null ? '—' : `¥${value.toFixed(2)}` }
@@ -52,3 +54,17 @@ export const cancelOrder = (mode: OrderMode, id: number, reason: string) =>
 export const settleOrder = (mode: OrderMode, id: number,
                             payload: { actualAmount: number; emptyRunFee: boolean; feeRemark: string }) =>
   request<TransferOrder>(`${orderBase(mode)}/${id}/settle`, 'POST', payload)
+
+/** 是否可评价：仅下单人对已完成且尚未评价的订单。 */
+export function ratable(mode: OrderMode, order: TransferOrder, rating: OrderRating | null) {
+  return mode === 'MOCK' && order.status === 'COMPLETED' && !rating
+}
+
+export const rateOrder = (id: number, payload: { score: number; comment: string }) =>
+  request<OrderRating>(`/mock/orders/${id}/rating`, 'POST', payload)
+
+/** 星级展示：★★★★☆ */
+export function stars(score: number) {
+  const n = Math.max(0, Math.min(5, Math.round(Number(score) || 0)))
+  return '★'.repeat(n) + '☆'.repeat(5 - n)
+}

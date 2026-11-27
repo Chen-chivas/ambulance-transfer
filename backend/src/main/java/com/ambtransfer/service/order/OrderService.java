@@ -22,14 +22,17 @@ public class OrderService {
     private final QuoteMapper quotes;
     private final OrderLogMapper logs;
     private final CompanyMapper companies;
+    private final RatingMapper ratings;
     private final JdbcTemplate jdbc;
 
-    public OrderService(OrderMapper orders, QuoteMapper quotes, OrderLogMapper logs, CompanyMapper companies, JdbcTemplate jdbc) {
-        this.orders = orders; this.quotes = quotes; this.logs = logs; this.companies = companies; this.jdbc = jdbc;
+    public OrderService(OrderMapper orders, QuoteMapper quotes, OrderLogMapper logs, CompanyMapper companies,
+                        RatingMapper ratings, JdbcTemplate jdbc) {
+        this.orders = orders; this.quotes = quotes; this.logs = logs; this.companies = companies;
+        this.ratings = ratings; this.jdbc = jdbc;
     }
 
     private LocalDate today() { return LocalDate.now(ZoneId.of("Asia/Shanghai")); }
-    public record Detail(TransferOrder order, List<Quote> quotes, List<OrderStatusLog> timeline) {}
+    public record Detail(TransferOrder order, List<Quote> quotes, List<OrderStatusLog> timeline, OrderRating rating) {}
 
     public PageResult<TransferOrder> list(OrderQuery query, String view, UserPrincipal user) {
         Long companyId = user.companyId();
@@ -63,7 +66,8 @@ public class OrderService {
             hideAssignment(order);
         }
         boolean driver = "DRIVER".equals(view);
-        return new Detail(order, driver ? List.of() : quotes.list(id, company ? user.companyId() : null, today()), logs.list(id, company || driver));
+        return new Detail(order, driver ? List.of() : quotes.list(id, company ? user.companyId() : null, today()),
+            logs.list(id, company || driver), ratings.findByOrder(id));
     }
 
     private void hideAssignment(TransferOrder order) {
@@ -242,5 +246,36 @@ public class OrderService {
                 + (Boolean.TRUE.equals(request.emptyRunFee()) ? "，含空驶费" : "")
                 + (remark == null ? "" : "，备注：" + remark));
         return orders.find(id);
+    }
+
+    /**
+     * 订单评价：转运完成后由下单人对中标车行评分。
+     *
+     * <p>只有下单人本人可以评价，且仅限已完成订单；一个订单只能评价一次
+     * （数据库 {@code UQ_rating_order} 唯一约束兜底，这里给出更友好的提示）。
+     * 评价同时写入订单时间轴，便于管理员核对服务质量争议。
+     */
+    @Transactional
+    public OrderRating rate(long id, OrderRequests.Rate request, UserPrincipal user) {
+        var order = orders.lock(id);
+        if (order == null || orders.owns(id, user.id()) == 0) throw ApiException.notFound();
+
+        if (!"COMPLETED".equals(order.status)) {
+            throw new BusinessException("仅已完成的订单可以评价，当前状态：" + order.status);
+        }
+        if (ratings.exists(id) > 0) {
+            throw new BusinessException("该订单已评价，不能重复提交");
+        }
+
+        String comment = request.comment() == null ? null : request.comment().trim();
+        var rating = new OrderRating();
+        rating.orderId = id;
+        rating.score = request.score();
+        rating.comment = comment;
+        ratings.insert(rating);
+
+        log(id, "COMPLETED", "COMPLETED", "MOCK_USER", user.id(), "RATING",
+            "用户评价：" + request.score() + " 星" + (comment == null || comment.isEmpty() ? "" : "，留言：" + comment));
+        return ratings.findByOrder(id);
     }
 }

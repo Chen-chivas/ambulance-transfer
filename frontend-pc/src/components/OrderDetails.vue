@@ -2,7 +2,7 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { request, messageOf } from '../api/http'
-import { accepting, cancellable, cancelOrder, money, orderBase, orderLabels, orderTime, quoteLabels, settleable, settleOrder, type OrderDetail, type OrderMode, type Quote } from '../api/orders'
+import { accepting, cancellable, cancelOrder, money, orderBase, orderLabels, orderTime, quoteLabels, ratable, rateOrder, settleable, settleOrder, stars, type OrderDetail, type OrderMode, type Quote } from '../api/orders'
 import { usePolling } from '../composables/usePolling'
 import DispatchForm from './DispatchForm.vue'
 
@@ -40,6 +40,12 @@ const settleOpen = ref(false)
 const settling = ref(false)
 const settleForm = reactive({ actualAmount: 0, emptyRunFee: false, feeRemark: '' })
 const canSettle = computed(() => detail.value ? settleable(props.mode, detail.value.order) : false)
+
+// ---- 订单评价 ----
+const ratingOpen = ref(false)
+const ratingBusy = ref(false)
+const ratingForm = reactive({ score: 5, comment: '' })
+const canRate = computed(() => detail.value ? ratable(props.mode, detail.value.order, detail.value.rating) : false)
 
 const companyView = computed(() => props.mode === 'COMPANY' || props.mode === 'DISPATCH')
 const ownQuote = computed(() => companyView.value ? detail.value?.quotes[0] : undefined)
@@ -125,8 +131,22 @@ async function submitSettle() {
   finally { settling.value = false }
 }
 
+function openRating() { ratingForm.score = 5; ratingForm.comment = ''; ratingOpen.value = true }
+async function submitRating() {
+  if (ratingBusy.value) return
+  if (!ratingForm.score || ratingForm.score < 1 || ratingForm.score > 5) { ElMessage.warning('请选择 1-5 星'); return }
+  ratingBusy.value = true
+  try {
+    await rateOrder(props.id, { score: ratingForm.score, comment: ratingForm.comment.trim() })
+    ElMessage.success('感谢您的评价')
+    ratingOpen.value = false
+    await load(); emit('changed')
+  } catch (e) { ElMessage.error(messageOf(e)); await load() }
+  finally { ratingBusy.value = false }
+}
+
 watch(() => props.id, () => { detail.value = null; void load() }, { immediate: true })
-usePolling(() => { if (!loading.value && !saving.value && !selecting.value && !operating.value && !dispatchBusy.value && !quoteOpen.value && !cancelOpen.value && !settleOpen.value) void load() })
+usePolling(() => { if (!loading.value && !saving.value && !selecting.value && !operating.value && !dispatchBusy.value && !quoteOpen.value && !cancelOpen.value && !settleOpen.value && !ratingOpen.value) void load() })
 onUnmounted(() => { sequence++ })
 </script>
 
@@ -134,11 +154,15 @@ onUnmounted(() => { sequence++ })
   <div v-loading="loading && !detail">
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="form-alert"><el-button text @click="load">重试</el-button></el-alert>
     <template v-if="detail">
-      <div class="order-detail-heading"><div><span class="eyebrow">{{ detail.order.orderNo }}</span><h2>{{ orderLabels[detail.order.status] }}</h2></div><div class="heading-actions"><el-button v-if="canSettle" type="success" :disabled="!!error || loading" @click="openSettle">费用结算</el-button><el-button v-if="canCancel" type="danger" plain :disabled="!!error || loading" @click="openCancel">取消订单</el-button><el-button :loading="loading" :disabled="selecting || saving || operating || dispatchBusy" @click="load">刷新详情</el-button></div></div>
+      <div class="order-detail-heading"><div><span class="eyebrow">{{ detail.order.orderNo }}</span><h2>{{ orderLabels[detail.order.status] }}</h2></div><div class="heading-actions"><el-button v-if="canRate" type="warning" :disabled="!!error || loading" @click="openRating">评价服务</el-button><el-button v-if="canSettle" type="success" :disabled="!!error || loading" @click="openSettle">费用结算</el-button><el-button v-if="canCancel" type="danger" plain :disabled="!!error || loading" @click="openCancel">取消订单</el-button><el-button :loading="loading" :disabled="selecting || saving || operating || dispatchBusy" @click="load">刷新详情</el-button></div></div>
       <el-alert v-if="detail.order.status === 'CANCELLED'" :title="`订单已取消：${detail.order.cancelReason || '未填写原因'}`" type="error" show-icon :closable="false" class="form-alert" />
       <el-alert v-if="detail.order.actualAmount !== null" type="success" show-icon :closable="false" class="form-alert"
         :title="`费用已结算：报价 ${money(detail.order.finalAmount)} → 实收 ${money(detail.order.actualAmount)}${detail.order.mayChargeEmptyRun ? '（含空驶费）' : ''}`">
         {{ detail.order.feeRemark || '实收与报价一致，无差额说明' }}
+      </el-alert>
+      <el-alert v-if="detail.rating" type="warning" show-icon :closable="false" class="form-alert"
+        :title="`服务评价：${stars(detail.rating.score)}（${detail.rating.score} 星）`">
+        {{ detail.rating.comment || '用户未填写评价内容' }}
       </el-alert>
       <div v-if="detail.order.status === 'CONFIRMED'" class="confirmation-panel"><strong>已选定 {{ detail.order.assignedCompanyName }}</strong><span>确认金额 {{ money(detail.order.finalAmount) }} · 等待车行派车</span></div>
       <el-descriptions :column="1" border class="order-descriptions"><el-descriptions-item label="联系人">{{ detail.order.userName }} · {{ detail.order.userPhone }}</el-descriptions-item><el-descriptions-item label="转运起点">{{ detail.order.originAddress }}</el-descriptions-item><el-descriptions-item label="转运终点">{{ detail.order.destAddress }}</el-descriptions-item><el-descriptions-item label="服务等级">{{ detail.order.serviceLevel === 'BASIC' ? '基础型' : '监护型' }}</el-descriptions-item><el-descriptions-item label="患者备注">{{ detail.order.patientNote || '无' }}</el-descriptions-item><el-descriptions-item label="创建时间">{{ orderTime(detail.order.createdAt) }}</el-descriptions-item></el-descriptions>
@@ -156,7 +180,7 @@ onUnmounted(() => { sequence++ })
       </div>
       </template>
       <div class="section-heading"><h2>订单记录</h2><span>时间按本地时区显示</span></div>
-      <el-timeline><el-timeline-item v-for="log in detail.timeline" :key="log.id" :timestamp="orderTime(log.createdAt)" :type="log.eventType === 'STATUS_CHANGE' ? 'primary' : 'info'"><strong>{{ log.eventType === 'FEE_CHANGE' ? '报价留痕' : orderLabels[log.toStatus] }}</strong><p>{{ log.remark }}</p></el-timeline-item></el-timeline>
+      <el-timeline><el-timeline-item v-for="log in detail.timeline" :key="log.id" :timestamp="orderTime(log.createdAt)" :type="log.eventType === 'STATUS_CHANGE' ? 'primary' : log.eventType === 'RATING' ? 'warning' : 'info'"><strong>{{ log.eventType === 'RATING' ? '服务评价' : log.eventType === 'FEE_CHANGE' ? '费用留痕' : orderLabels[log.toStatus] }}</strong><p>{{ log.remark }}</p></el-timeline-item></el-timeline>
     </template>
   </div>
   <el-dialog v-model="quoteOpen" :title="ownQuote ? '修改车行报价' : '提交车行报价'" width="480px" append-to-body destroy-on-close :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
@@ -200,6 +224,24 @@ onUnmounted(() => { sequence++ })
     <template #footer>
       <el-button :disabled="settling" @click="settleOpen = false">取消</el-button>
       <el-button type="success" :loading="settling" @click="submitSettle">确认结算</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="ratingOpen" title="评价本次转运服务" width="480px" append-to-body destroy-on-close
+             :close-on-click-modal="false" :close-on-press-escape="!ratingBusy" :show-close="!ratingBusy">
+    <el-form label-position="top" :disabled="ratingBusy">
+      <el-form-item label="服务评分">
+        <el-rate v-model="ratingForm.score" :max="5" show-text :texts="['很差', '较差', '一般', '满意', '非常满意']" />
+      </el-form-item>
+      <el-form-item label="评价内容（选填）">
+        <el-input v-model="ratingForm.comment" type="textarea" :rows="3" maxlength="500" show-word-limit
+                  placeholder="例如：司机准时、车内整洁、沟通顺畅" />
+      </el-form-item>
+    </el-form>
+    <p>评价提交后不可修改，请如实填写。</p>
+    <template #footer>
+      <el-button :disabled="ratingBusy" @click="ratingOpen = false">取消</el-button>
+      <el-button type="warning" :loading="ratingBusy" @click="submitRating">提交评价</el-button>
     </template>
   </el-dialog>
 </template>

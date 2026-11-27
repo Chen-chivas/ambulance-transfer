@@ -2,6 +2,7 @@ package com.ambtransfer.controller.mock;
 
 import com.ambtransfer.dto.request.*;
 import com.ambtransfer.dto.response.PageResult;
+import com.ambtransfer.entity.OrderRating;
 import com.ambtransfer.entity.TransferOrder;
 import com.ambtransfer.exception.ApiException;
 import com.ambtransfer.security.UserPrincipal;
@@ -45,5 +46,12 @@ public class MockOrderController {
     @PostMapping("/{id}/cancel")
     public TransferOrder cancel(@PathVariable long id, @Valid @RequestBody OrderRequests.Cancel request, @AuthenticationPrincipal UserPrincipal user) {
         checkEnabled(); return orders.cancel(id, request, user);
+    }
+
+    /** 下单人对已完成的订单评价中标车行，一个订单只能评价一次。 */
+    @PostMapping("/{id}/rating")
+    @ResponseStatus(HttpStatus.CREATED)
+    public OrderRating rate(@PathVariable long id, @Valid @RequestBody OrderRequests.Rate request, @AuthenticationPrincipal UserPrincipal user) {
+        checkEnabled(); return orders.rate(id, request, user);
     }
 }

@@ -35,4 +35,14 @@ public final class OrderRequests {
     public record Settle(@NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal actualAmount,
                          @NotNull Boolean emptyRunFee,
                          @Size(max = 500, message = "费用备注不能超过 500 字") String feeRemark) {}
+
+    /**
+     * 订单评价：转运完成后由下单人对中标车行评分。
+     *
+     * @param score   1-5 星
+     * @param comment 可选留言
+     */
+    public record Rate(@NotNull @Min(value = 1, message = "评分最低 1 星")
+                       @Max(value = 5, message = "评分最高 5 星") Integer score,
+                       @Size(max = 500, message = "评价内容不能超过 500 字") String comment) {}
 }

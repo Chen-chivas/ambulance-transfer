@@ -79,9 +79,12 @@ public interface OverviewMapper {
           c.name AS companyName,
           COUNT_BIG(o.id) AS wonOrders,
           ISNULL(SUM(CASE WHEN o.status = 'COMPLETED' THEN o.final_amount END), 0) AS quotedRevenue,
-          ISNULL(SUM(o.actual_amount), 0) AS actualRevenue
+          ISNULL(SUM(o.actual_amount), 0) AS actualRevenue,
+          ISNULL(AVG(CAST(r.score AS DECIMAL(4,2))), 0) AS avgScore,
+          COUNT_BIG(r.id) AS ratingCount
         FROM dbo.transfer_order o
         JOIN dbo.car_company c ON c.id = o.assigned_company_id
+        LEFT JOIN dbo.order_rating r ON r.order_id = o.id
         WHERE o.status <> 'CANCELLED'
         GROUP BY c.id, c.name
         ORDER BY COUNT_BIG(o.id) DESC, c.id

@@ -16,6 +16,9 @@ public interface OrderMapper {
         WHERE (#{q.keyword} = '' OR CHARINDEX(#{q.keyword}, o.order_no) > 0 OR CHARINDEX(#{q.keyword}, o.origin_address) > 0 OR CHARINDEX(#{q.keyword}, o.dest_address) > 0)
           AND (#{q.serviceLevel} = '' OR o.service_level = #{q.serviceLevel})
           AND (#{q.status} = '' OR o.status = #{q.status})
+          AND (#{q.dateFrom} = '' OR CAST(o.created_at AS DATE) >= TRY_CAST(#{q.dateFrom} AS DATE))
+          <!-- 注意：MyBatis 的 <script> 是 XML，比较运算符里的 "<" 必须写成 &lt;，否则会解析失败 -->
+          AND (#{q.dateTo} = '' OR CAST(o.created_at AS DATE) &lt;= TRY_CAST(#{q.dateTo} AS DATE))
         <choose>
           <when test="view == 'ASSIGNED'">AND o.assigned_company_id = #{companyId}</when>
           <when test="view == 'DRIVER'">AND o.assigned_driver_id = #{ownerId} AND o.assigned_company_id = #{companyId}</when>
