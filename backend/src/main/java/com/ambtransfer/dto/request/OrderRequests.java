@@ -18,4 +18,21 @@ public final class OrderRequests {
 
     public record Select(@Positive long quoteId,
                          @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal amount) {}
+
+    /**
+     * 取消订单。原因必填，写入 transfer_order.cancel_reason 并记入订单时间轴。
+     */
+    public record Cancel(@NotBlank(message = "取消原因不能为空")
+                         @Size(max = 500, message = "取消原因不能超过 500 字") String reason) {}
+
+    /**
+     * 费用结算。仅对已送达（COMPLETED）且尚未结算的订单执行一次。
+     *
+     * @param actualAmount 实收金额，可为 0（如公益转运），但不得为负
+     * @param emptyRunFee  是否收取空驶费
+     * @param feeRemark    费用备注，说明与报价差额的原因
+     */
+    public record Settle(@NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal actualAmount,
+                         @NotNull Boolean emptyRunFee,
+                         @Size(max = 500, message = "费用备注不能超过 500 字") String feeRemark) {}
 }

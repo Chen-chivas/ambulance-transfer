@@ -1,6 +1,7 @@
 package com.ambtransfer.controller.admin;
 
 import com.ambtransfer.dto.request.OrderQuery;
+import com.ambtransfer.dto.request.OrderRequests;
 import com.ambtransfer.dto.response.PageResult;
 import com.ambtransfer.entity.TransferOrder;
 import com.ambtransfer.security.UserPrincipal;
@@ -26,4 +27,20 @@ public class AdminOrderController {
 
     @GetMapping("/orders/{id}")
     public OrderService.Detail detail(@PathVariable long id, @AuthenticationPrincipal UserPrincipal user) { return orders.detail(id, "ADMIN", user); }
+
+    /** 管理员取消订单（异常终止，含途中订单，会释放车辆）。 */
+    @PostMapping("/orders/{id}/cancel")
+    public TransferOrder cancel(@PathVariable long id,
+                                @Valid @RequestBody OrderRequests.Cancel request,
+                                @AuthenticationPrincipal UserPrincipal user) {
+        return orders.cancel(id, request, user);
+    }
+
+    /** 管理员对已送达订单做费用结算。 */
+    @PostMapping("/orders/{id}/settle")
+    public TransferOrder settle(@PathVariable long id,
+                                @Valid @RequestBody OrderRequests.Settle request,
+                                @AuthenticationPrincipal UserPrincipal user) {
+        return orders.settle(id, request, user);
+    }
 }

@@ -40,4 +40,10 @@ public class MockOrderController {
     public TransferOrder select(@PathVariable long id, @Valid @RequestBody OrderRequests.Select request, @AuthenticationPrincipal UserPrincipal user) {
         checkEnabled(); return orders.select(id, request, user);
     }
+
+    /** 下单人取消尚未派车的订单。已派车的订单需联系管理员处理。 */
+    @PostMapping("/{id}/cancel")
+    public TransferOrder cancel(@PathVariable long id, @Valid @RequestBody OrderRequests.Cancel request, @AuthenticationPrincipal UserPrincipal user) {
+        checkEnabled(); return orders.cancel(id, request, user);
+    }
 }

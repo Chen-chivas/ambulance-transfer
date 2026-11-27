@@ -37,4 +37,8 @@ public class CompanyOrderController {
 
     @PostMapping("/{id}/quotes")
     public Quote bid(@PathVariable long id, @Valid @RequestBody OrderRequests.Bid request, @AuthenticationPrincipal UserPrincipal user) { return orders.bid(id, request, user); }
+
+    /** 中标车行的调度员对已送达订单做费用结算。 */
+    @PostMapping("/{id}/settle")
+    public TransferOrder settle(@PathVariable long id, @Valid @RequestBody OrderRequests.Settle request, @AuthenticationPrincipal UserPrincipal user) { return orders.settle(id, request, user); }
 }

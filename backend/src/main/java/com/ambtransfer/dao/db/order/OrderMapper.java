@@ -57,4 +57,38 @@ public interface OrderMapper {
 
     @Update("UPDATE dbo.transfer_order SET status=#{to}, updated_at=SYSUTCDATETIME() WHERE id=#{id} AND assigned_driver_id=#{driverId} AND assigned_company_id=#{companyId} AND status=#{from}")
     int advance(@Param("id") long id, @Param("companyId") long companyId, @Param("driverId") long driverId, @Param("from") String from, @Param("to") String to);
+
+    /**
+     * 取消订单。
+     *
+     * <p>条件更新带上 {@code status = #{from}}，与项目其它状态迁移（{@code confirm}、
+     * {@code dispatch}、{@code advance}）保持一致：并发下只有一个请求能改成功，
+     * 其余请求受影响行数为 0，由调用方翻译成"状态已变化，请刷新"。
+     *
+     * <p>{@code cancel_reason} 列在 01-schema.sql 中已预留，此前没有任何代码写入。
+     */
+    @Update("UPDATE dbo.transfer_order SET status='CANCELLED', cancel_reason=#{reason}, updated_at=SYSUTCDATETIME() "
+            + "WHERE id=#{id} AND status=#{from}")
+    int cancel(@Param("id") long id, @Param("from") String from, @Param("reason") String reason);
+
+    /**
+     * 费用结算：写入实收金额、空驶费标记与费用备注。
+     *
+     * <p>条件 {@code status='COMPLETED' AND actual_amount IS NULL} 保证：
+     * <ul>
+     *   <li>只有已送达的订单可结算；</li>
+     *   <li>只能结算一次，重复提交返回 0 行，避免金额被覆盖。</li>
+     * </ul>
+     */
+    @Update("UPDATE dbo.transfer_order SET actual_amount=#{actualAmount}, may_charge_empty_run=#{emptyRunFee}, "
+            + "fee_remark=#{feeRemark}, updated_at=SYSUTCDATETIME() "
+            + "WHERE id=#{id} AND status='COMPLETED' AND actual_amount IS NULL")
+    int settle(@Param("id") long id,
+               @Param("actualAmount") BigDecimal actualAmount,
+               @Param("emptyRunFee") boolean emptyRunFee,
+               @Param("feeRemark") String feeRemark);
+
+    /** 判断订单是否已结算，用于给出比"状态已变化"更准确的错误提示。 */
+    @Select("SELECT COUNT(*) FROM dbo.transfer_order WHERE id = #{id} AND actual_amount IS NOT NULL")
+    int settled(long id);
 }

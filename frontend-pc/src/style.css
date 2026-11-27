@@ -92,6 +92,18 @@ footer { padding: 0 40px 24px; font-size: 11px; color: #7e929b; text-align: cent
 .quote-card small { display: block; font-size: 11px; color: #82939a; margin: 10px 0; }
 .quote-card .el-button { margin-top: 10px; }
 .quote-unavailable { color: #ad712a; }
+/* 订单详情头部的操作按钮组（取消 / 结算 / 刷新） */
+.heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* 统计看板：近 7 日趋势条 与 车行排行 */
+.trend-bars { display: flex; align-items: flex-end; gap: 10px; height: 140px; padding: 8px 0 0; }
+.trend-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
+.trend-bar .bar { width: 100%; max-width: 42px; background: #0f766e; border-radius: 4px 4px 0 0; min-height: 2px; transition: height .2s; }
+.trend-bar .bar.empty { background: #d6e4e2; }
+.trend-bar small { font-size: 11px; color: #82939a; white-space: nowrap; }
+.rank-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #eef3f5; }
+.rank-row:last-child { border-bottom: none; }
+.rank-row .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-row .count { color: #0f766e; font-weight: 600; white-space: nowrap; }
 @media (max-width:640px) { .form-columns { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width:1100px) { .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .account-actions { gap: 6px; } }
 @media (max-width:640px) { .topbar { height: auto; min-height: 74px; gap: 12px; flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px; } .login-page { display: block; } .login-story { padding: 28px; gap: 24px; } .login-story h1 { font-size: 28px; } .login-story > p { display: none; } .login-panel { padding: 36px 26px; } .stats-grid { gap: 12px; } .filter-form { width: 100%; } .filter-form .el-input { width: 100%; } .business-card .el-card__body { padding: 16px; } .el-drawer { width: 100% !important; } }

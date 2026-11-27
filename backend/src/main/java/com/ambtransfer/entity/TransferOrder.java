@@ -14,7 +14,10 @@ public class TransferOrder {
         assignedCompanyName=source.assignedCompanyName; assignedVehicleId=source.assignedVehicleId;
         assignedDriverId=source.assignedDriverId; assignedNurseId=source.assignedNurseId;
         assignedPlateNo=source.assignedPlateNo; assignedDriverName=source.assignedDriverName; assignedNurseName=source.assignedNurseName;
-        finalAmount=source.finalAmount; createdAt=source.createdAt; updatedAt=source.updatedAt;
+        finalAmount=source.finalAmount;
+        actualAmount=source.actualAmount; feeRemark=source.feeRemark;
+        mayChargeEmptyRun=source.mayChargeEmptyRun; cancelReason=source.cancelReason;
+        createdAt=source.createdAt; updatedAt=source.updatedAt;
         myQuoteId=source.myQuoteId; myAmount=source.myAmount; myQuoteStatus=source.myQuoteStatus;
     }
     public Long id;
@@ -35,6 +38,14 @@ public class TransferOrder {
     public String assignedDriverName;
     public String assignedNurseName;
     public BigDecimal finalAmount;
+    /** 费用结算：实收金额，null 表示尚未结算 */
+    public BigDecimal actualAmount;
+    /** 费用结算：费用备注，说明实收与报价差额的原因 */
+    public String feeRemark;
+    /** 费用结算：是否收取空驶费 */
+    public Boolean mayChargeEmptyRun;
+    /** 取消原因，仅在 status = CANCELLED 时有值 */
+    public String cancelReason;
     public LocalDateTime createdAt;
     public LocalDateTime updatedAt;
     public Long myQuoteId;

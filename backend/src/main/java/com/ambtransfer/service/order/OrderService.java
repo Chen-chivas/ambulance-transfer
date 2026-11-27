@@ -7,6 +7,7 @@ import com.ambtransfer.dto.response.PageResult;
 import com.ambtransfer.entity.*;
 import com.ambtransfer.exception.*;
 import com.ambtransfer.security.UserPrincipal;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -136,5 +137,110 @@ public class OrderService {
         var log = new OrderStatusLog();
         log.orderId = orderId; log.fromStatus = from; log.toStatus = to; log.operatorType = type; log.operatorId = operatorId; log.eventType = event; log.remark = remark;
         logs.insert(log);
+    }
+
+    /**
+     * 取消订单。
+     *
+     * <p>补上阶段 4 的核心缺口：在本次改动之前 {@link OrderStateMachine} 虽然允许
+     * 各状态迁移到 {@code CANCELLED}，但没有任何入口能触发取消，导致订单一旦派车就
+     * 永远停在途中状态，车辆也一直被占用。
+     *
+     * <p>权限规则（默认拒绝，与 SecurityConfig 的风格一致）：
+     * <ul>
+     *   <li><b>管理员</b>：可取消任何未完成订单（{@code PENDING_QUOTE} ~ {@code ARRIVED}），
+     *       用于处理异常终止；</li>
+     *   <li><b>模拟下单创建者</b>：只能取消<b>未派车</b>的订单
+     *       （{@code PENDING_QUOTE} / {@code QUOTING} / {@code CONFIRMED}），
+     *       与架构文档"患者上车后不允许普通取消"的约定一致；</li>
+     *   <li>其他角色：一律 404，避免暴露订单是否存在。</li>
+     * </ul>
+     *
+     * <p>{@code ON_BOARD} 之后状态机不允许迁移到 {@code CANCELLED}，因此已上车订单
+     * 无法走普通取消，需要专门的异常流程（后续阶段再补充）。
+     */
+    @Transactional
+    public TransferOrder cancel(long id, OrderRequests.Cancel request, UserPrincipal user) {
+        var order = orders.lock(id);
+        if (order == null) throw ApiException.notFound();
+
+        if (List.of("COMPLETED", "CANCELLED").contains(order.status)) {
+            throw new BusinessException("订单已结束（" + order.status + "），无法取消");
+        }
+
+        boolean admin = "ADMIN".equals(user.role());
+        boolean owner = orders.owns(id, user.id()) > 0;
+        if (!admin) {
+            if (!owner) throw ApiException.notFound();
+            if (!List.of("PENDING_QUOTE", "QUOTING", "CONFIRMED").contains(order.status)) {
+                throw new BusinessException("车辆已派出，请联系管理员处理取消");
+            }
+        }
+
+        OrderStateMachine.validate(com.ambtransfer.enums.OrderStatus.valueOf(order.status),
+            com.ambtransfer.enums.OrderStatus.CANCELLED);
+
+        String reason = request.reason().trim();
+        if (orders.cancel(id, order.status, reason) != 1) {
+            throw new BusinessException("订单状态已变化，请刷新后重试");
+        }
+
+        // 已派车（含途中）时车辆处于 TASK，取消必须把车辆放回 IDLE，否则车辆会被永久占用。
+        // 人员无需显式释放：StaffMapper.activeTasks 按订单状态统计，CANCELLED 已不计入。
+        if (order.assignedVehicleId != null && order.assignedCompanyId != null) {
+            jdbc.update("UPDATE dbo.vehicle SET status='IDLE', updated_at=SYSUTCDATETIME() "
+                    + "WHERE id=? AND company_id=? AND status='TASK'",
+                order.assignedVehicleId, order.assignedCompanyId);
+        }
+
+        log(id, order.status, "CANCELLED", admin ? "ADMIN" : "MOCK_USER", user.id(),
+            "STATUS_CHANGE", "取消订单：" + reason);
+        return orders.find(id);
+    }
+
+    /**
+     * 费用结算：确认实收金额、空驶费与费用备注。
+     *
+     * <p>补上阶段 5 的缺口：{@code actual_amount} / {@code fee_remark} /
+     * {@code may_charge_empty_run} 三列建表时就有，但此前没有任何代码写入，
+     * 因此系统只知道"报价多少"，不知道"实际收了多少"。
+     *
+     * <p>权限：管理员，或中标车行的调度员。
+     */
+    @Transactional
+    public TransferOrder settle(long id, OrderRequests.Settle request, UserPrincipal user) {
+        var order = orders.lock(id);
+        if (order == null) throw ApiException.notFound();
+
+        boolean admin = "ADMIN".equals(user.role());
+        boolean ownCompany = order.assignedCompanyId != null && order.assignedCompanyId.equals(user.companyId());
+        if (!admin && !ownCompany) throw ApiException.notFound();
+
+        if (!"COMPLETED".equals(order.status)) {
+            throw new BusinessException("仅已送达的订单可以结算，当前状态：" + order.status);
+        }
+        if (orders.settled(id) > 0) {
+            throw new BusinessException("该订单已结算，不能重复修改金额");
+        }
+
+        BigDecimal actual = request.actualAmount().setScale(2);
+        BigDecimal quoted = order.finalAmount;
+        // 实收与报价不一致时必须写明原因，否则账目无法追溯。
+        if (quoted != null && actual.compareTo(quoted) != 0
+            && (request.feeRemark() == null || request.feeRemark().isBlank())) {
+            throw new BusinessException("实收金额与报价不一致，请填写费用备注说明原因");
+        }
+
+        String remark = request.feeRemark() == null ? null : request.feeRemark().trim();
+        if (orders.settle(id, actual, Boolean.TRUE.equals(request.emptyRunFee()), remark) != 1) {
+            throw new BusinessException("订单状态已变化，请刷新后重试");
+        }
+
+        log(id, "COMPLETED", "COMPLETED", admin ? "ADMIN" : "DISPATCHER", user.id(), "FEE_CHANGE",
+            "费用结算：报价 " + (quoted == null ? "未定" : quoted.toPlainString())
+                + "，实收 " + actual.toPlainString()
+                + (Boolean.TRUE.equals(request.emptyRunFee()) ? "，含空驶费" : "")
+                + (remark == null ? "" : "，备注：" + remark));
+        return orders.find(id);
     }
 }
