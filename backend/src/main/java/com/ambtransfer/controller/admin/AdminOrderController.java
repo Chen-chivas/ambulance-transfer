@@ -7,6 +7,7 @@ import com.ambtransfer.dto.response.PageResult;
 import com.ambtransfer.entity.TransferOrder;
 import com.ambtransfer.security.UserPrincipal;
 import com.ambtransfer.service.order.OrderService;
+import com.ambtransfer.service.order.AutoDispatchService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.Map;
@@ -19,8 +20,14 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/admin")
 public class AdminOrderController {
     private final OrderService orders;
+    private final AutoDispatchService dispatch;
     private final boolean mockEnabled;
-    public AdminOrderController(OrderService orders, @Value("${app.mock-orders.enabled:false}") boolean mockEnabled) { this.orders = orders; this.mockEnabled = mockEnabled; }
+    public AdminOrderController(OrderService orders, AutoDispatchService dispatch,
+            @Value("${app.mock-orders.enabled:false}") boolean mockEnabled) {
+        this.orders = orders;
+        this.dispatch = dispatch;
+        this.mockEnabled = mockEnabled;
+    }
 
     @GetMapping("/features")
     public Map<String, Boolean> features() { return Map.of("mockOrdersEnabled", mockEnabled); }
@@ -44,6 +51,11 @@ public class AdminOrderController {
     @GetMapping("/orders/{id}")
     public OrderService.Detail detail(@PathVariable long id, @AuthenticationPrincipal UserPrincipal user) { return orders.detail(id, "ADMIN", user); }
 
+    @PostMapping("/orders/{id}/retry-dispatch")
+    public TransferOrder retryDispatch(@PathVariable long id) {
+        return dispatch.retryOrder(id);
+    }
+
     /** 管理员取消订单（异常终止，含途中订单，会释放车辆）。 */
     @PostMapping("/orders/{id}/cancel")
     public TransferOrder cancel(@PathVariable long id,
@@ -58,5 +70,17 @@ public class AdminOrderController {
                                 @Valid @RequestBody OrderRequests.Settle request,
                                 @AuthenticationPrincipal UserPrincipal user) {
         return orders.settle(id, request, user);
+    }
+
+    @PostMapping("/orders/{id}/reroute")
+    public TransferOrder reroute(@PathVariable long id, @Valid @RequestBody OrderRequests.Reroute request,
+                                 @AuthenticationPrincipal UserPrincipal user) {
+        return orders.reroute(id, request, user);
+    }
+
+    @PostMapping("/orders/{id}/terminate")
+    public TransferOrder terminate(@PathVariable long id, @Valid @RequestBody OrderRequests.Terminate request,
+                                   @AuthenticationPrincipal UserPrincipal user) {
+        return orders.terminate(id, request, user);
     }
 }

@@ -9,7 +9,7 @@ const route = useRoute()
 const router = useRouter()
 const system = useSystemStore()
 const visibleNavigation = computed(() => navigation.filter(item => currentUser.value && item.roles.includes(currentUser.value.role)))
-const roleLabel = computed(() => ({ ADMIN: '平台管理员', DISPATCHER: '车行调度员', DRIVER: '司机', NURSE: '护士' })[currentUser.value?.role || 'ADMIN'])
+const roleLabel = computed(() => ({ CUSTOMER: '顾客', ADMIN: '平台管理员', DISPATCHER: '车行调度员', DRIVER: '司机', NURSE: '护士' })[currentUser.value?.role || 'ADMIN'])
 function logout() { clearSession(); void router.replace('/login') }
 onMounted(() => system.refresh())
 </script>

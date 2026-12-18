@@ -11,7 +11,7 @@ const statsError = ref('')
 const loading = ref(false)
 
 interface OrderSummary {
-  totalOrders: number; completedOrders: number; cancelledOrders: number
+  totalOrders: number; completedOrders: number; cancelledOrders: number; terminatedOrders: number
   activeOrders: number; settledOrders: number
   quotedRevenue: number; actualRevenue: number
 }
@@ -89,7 +89,7 @@ const stages = [
   <el-alert v-if="ordersError" :title="ordersError" type="error" :closable="false" show-icon class="form-alert" />
   <section class="stats-grid" aria-label="订单统计">
     <el-card shadow="never"><p>订单总数</p><strong>{{ summary?.totalOrders ?? '—' }}</strong><small>进行中 {{ summary?.activeOrders ?? '—' }} 单</small></el-card>
-    <el-card shadow="never"><p>已完成</p><strong>{{ summary?.completedOrders ?? '—' }}</strong><small>已取消 {{ summary?.cancelledOrders ?? '—' }} 单</small></el-card>
+    <el-card shadow="never"><p>已完成</p><strong>{{ summary?.completedOrders ?? '—' }}</strong><small>已取消 {{ summary?.cancelledOrders ?? '—' }} 单 · 异常终止 {{ summary?.terminatedOrders ?? '—' }} 单</small></el-card>
     <el-card shadow="never"><p>确认报价额</p><strong class="money-value">{{ money(summary?.quotedRevenue ?? null) }}</strong><small>已送达订单的报价合计</small></el-card>
     <el-card shadow="never"><p>实收金额</p><strong class="money-value">{{ money(summary?.actualRevenue ?? null) }}</strong><small>已结算订单的实收合计</small></el-card>
   </section>

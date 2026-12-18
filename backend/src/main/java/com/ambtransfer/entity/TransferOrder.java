@@ -10,12 +10,16 @@ public class TransferOrder {
     public TransferOrder(TransferOrder source) {
         id=source.id; orderNo=source.orderNo; userName=source.userName; userPhone=source.userPhone;
         originAddress=source.originAddress; destAddress=source.destAddress; serviceLevel=source.serviceLevel;
+        originLat=source.originLat; originLng=source.originLng; destLat=source.destLat; destLng=source.destLng; dispatchMode=source.dispatchMode;
+        dispatchWaitReason=source.dispatchWaitReason;
         patientNote=source.patientNote; status=source.status; assignedCompanyId=source.assignedCompanyId;
         assignedCompanyName=source.assignedCompanyName; assignedVehicleId=source.assignedVehicleId;
         assignedDriverId=source.assignedDriverId; assignedNurseId=source.assignedNurseId;
         assignedPlateNo=source.assignedPlateNo; assignedDriverName=source.assignedDriverName; assignedNurseName=source.assignedNurseName;
         finalAmount=source.finalAmount;
         actualAmount=source.actualAmount; feeRemark=source.feeRemark;
+        fareBase=source.fareBase; includedKm=source.includedKm; perKm=source.perKm;
+        estimateKm=source.estimateKm; reportedKm=source.reportedKm; billedKm=source.billedKm;
         mayChargeEmptyRun=source.mayChargeEmptyRun; cancelReason=source.cancelReason;
         quoteDeadline=source.quoteDeadline; quoteExpired=source.quoteExpired;
         createdAt=source.createdAt; updatedAt=source.updatedAt;
@@ -26,6 +30,12 @@ public class TransferOrder {
     public String userName;
     public String userPhone;
     public String originAddress;
+    public Double originLat;
+    public Double originLng;
+    public Double destLat;
+    public Double destLng;
+    public String dispatchMode;
+    public String dispatchWaitReason;
     public String destAddress;
     public String serviceLevel;
     public String patientNote;
@@ -39,6 +49,21 @@ public class TransferOrder {
     public String assignedDriverName;
     public String assignedNurseName;
     public BigDecimal finalAmount;
+    public BigDecimal fareBase;
+    public BigDecimal includedKm;
+    public BigDecimal perKm;
+    public BigDecimal estimateKm;
+    public BigDecimal reportedKm;
+    public BigDecimal billedKm;
+
+    public BigDecimal fareFor(BigDecimal km) {
+        if (km == null || fareBase == null) return null;
+        return fareBase.add(km.subtract(includedKm).max(BigDecimal.ZERO).multiply(perKm))
+            .setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal getEstimatedAmount() { return fareFor(estimateKm); }
+    public BigDecimal getMeteredAmount() { return fareFor(billedKm == null ? reportedKm : billedKm); }
     /** 费用结算：实收金额，null 表示尚未结算 */
     public BigDecimal actualAmount;
     /** 费用结算：费用备注，说明实收与报价差额的原因 */

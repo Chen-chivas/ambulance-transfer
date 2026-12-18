@@ -12,7 +12,7 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(10)
 const keyword = ref('')
-const status = ref(props.mode === 'DISPATCH' ? 'CONFIRMED' : '')
+const status = ref('')
 const level = ref('')
 const tab = ref('pool')
 /** 下单日期范围筛选，格式 YYYY-MM-DD；null 表示不限 */
@@ -60,7 +60,11 @@ async function exportCsv() {
   finally { exporting.value = false }
 }
 function open(row: TransferOrder) { selectedId.value = row.id; drawer.value = true }
-async function created(row: TransferOrder) { page.value = 1; keyword.value = ''; status.value = ''; level.value = ''; dateRange.value = null; await load(); open(row) }
+function created(row: TransferOrder) {
+  page.value = 1; keyword.value = ''; status.value = ''; level.value = ''; dateRange.value = null
+  open(row)
+  void load()
+}
 defineExpose({ created, load })
 onMounted(load)
 usePolling(() => { if (!loading.value && !drawer.value) void load() })
@@ -76,9 +80,9 @@ onUnmounted(() => { sequence++ })
       <el-table-column label="订单 / 创建时间" min-width="215"><template #default="{ row }"><el-button link type="primary" class="order-number" @click="open(row)">{{ row.orderNo }}</el-button><p>{{ orderTime(row.createdAt) }}</p></template></el-table-column>
       <el-table-column label="转运路线" min-width="220"><template #default="{ row }"><div class="route-line"><span class="route-dot origin"></span>{{ row.originAddress }}</div><div class="route-line"><span class="route-dot destination"></span>{{ row.destAddress }}</div></template></el-table-column>
       <el-table-column label="服务等级" width="100"><template #default="{ row }">{{ row.serviceLevel === 'BASIC' ? '基础型' : '监护型' }}</template></el-table-column>
-      <el-table-column label="订单状态" width="120"><template #default="{ row }"><el-tag :type="accepting(row.status) ? 'warning' : row.status === 'CONFIRMED' ? 'success' : 'info'">{{ orderLabels[row.status as keyof typeof orderLabels] }}</el-tag></template></el-table-column>
+      <el-table-column label="订单状态" min-width="150"><template #default="{ row }"><el-tag :type="row.status === 'TERMINATED' ? 'danger' : accepting(row.status) || row.status === 'WAITING_DISPATCH' ? 'warning' : row.status === 'CONFIRMED' ? 'success' : 'info'">{{ orderLabels[row.status as keyof typeof orderLabels] }}</el-tag><p v-if="row.status === 'WAITING_DISPATCH' && row.dispatchWaitReason">{{ row.dispatchWaitReason }}</p></template></el-table-column>
       <el-table-column v-if="mode === 'COMPANY'" label="我的报价" min-width="125"><template #default="{ row }">{{ money(row.myAmount) }}<p v-if="row.myQuoteStatus">{{ quoteLabels[row.myQuoteStatus as keyof typeof quoteLabels] }}</p></template></el-table-column>
-      <el-table-column v-else label="确认车行 / 金额" min-width="140"><template #default="{ row }">{{ row.assignedCompanyName || '待选标' }}<p>{{ money(row.finalAmount) }}</p></template></el-table-column>
+      <el-table-column v-else label="接单车行 / 金额" min-width="140"><template #default="{ row }">{{ row.assignedCompanyName || (row.status === 'WAITING_DISPATCH' ? '正在匹配车辆' : row.dispatchMode === 'AUTO' ? '—' : '待选标') }}<p>{{ row.dispatchMode === 'AUTO' && row.actualAmount == null && !['CANCELLED', 'TERMINATED'].includes(row.status) ? '完成后结算' : money(row.actualAmount ?? row.finalAmount) }}</p></template></el-table-column>
       <el-table-column label="操作" width="105" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="open(row)">{{ mode === 'COMPANY' && accepting(row.status) ? '查看 / 报价' : mode === 'MOCK' && accepting(row.status) ? '查看报价' : '查看详情' }}</el-button></template></el-table-column>
     </el-table>
     <div class="table-footer"><p>每 10 秒刷新<span v-if="refreshedAt"> · 最近更新 {{ refreshedAt }}</span></p><el-pagination v-model:current-page="page" v-model:page-size="size" :total="total" :page-sizes="[10,20,50]" layout="total, prev, pager, next, sizes" @current-change="load" @size-change="search" /></div>

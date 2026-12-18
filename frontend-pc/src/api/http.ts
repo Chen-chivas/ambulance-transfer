@@ -4,14 +4,14 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
 
-export async function request<Response>(path: string, method = 'GET', data?: unknown): Promise<Response> {
+export async function request<Response>(path: string, method = 'GET', data?: unknown, headers?: Record<string, string>): Promise<Response> {
   const authenticated = !!token.value && path !== '/auth/login' && !path.startsWith('/health')
   let response: globalThis.Response
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers: { Accept: 'application/json', ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(authenticated ? { Authorization: `Bearer ${token.value}` } : {}) },
+        ...(authenticated ? { Authorization: `Bearer ${token.value}` } : {}), ...headers },
       body: data === undefined ? undefined : JSON.stringify(data),
       signal: AbortSignal.timeout(10000),
     })

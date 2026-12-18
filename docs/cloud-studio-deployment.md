@@ -60,6 +60,8 @@ docker logs sqlserver 2>&1 | grep -i "ready for client connections"
 
 ### 3. 初始化数据库
 
+新环境先执行 00、01 基础脚本，再按顺序应用 02～06 迁移。已有数据库直接按顺序应用 02～06（02 已应用过也可重复执行）。使用下方相同的 SQL Server 连接参数。启动后通过 `/api/health/db` 检查迁移后的结构。各脚本名称见 [本地启动说明](../README.md#1-初始化数据库)。
+
 ```bash
 docker cp scripts/sqlserver/00-create-database.sql sqlserver:/tmp/
 docker cp scripts/sqlserver/01-schema.sql sqlserver:/tmp/
@@ -188,17 +190,21 @@ cd /workspace/ambulance-transfer/frontend-pc && npm run dev
 
 ### 拉取新版本代码后（含数据库变更）
 
-`scripts/sqlserver/02-add-order-rating.sql` 新增了订单评价表，
-**必须先执行迁移再启动后端**，否则访问订单详情会因缺表而报错。
+新版本新增一键叫车、自动派车、实时定位、司机排班与计价，需要按顺序应用
+`scripts/sqlserver/02-add-order-rating.sql` 到 `06-transfer-fare.sql` 五个迁移脚本。
+**必须先执行迁移再启动后端**，否则数据库健康检查返回 503，相关功能会报错。
+旧库已应用过 02 也可重复执行（02 脚本幂等）。
 
 ```bash
 cd /workspace/ambulance-transfer
 git pull
 
-# 1. 执行数据库迁移（脚本幂等，可重复执行）
-docker cp scripts/sqlserver/02-add-order-rating.sql sqlserver:/tmp/
-docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd \
-  -S localhost -U sa -P 'Ambulance@2026' -C -b -f 65001 -i /tmp/02-add-order-rating.sql
+# 1. 按顺序执行 02～06 迁移（02 已应用过也能重复执行）
+for f in 02-add-order-rating 03-live-dispatch 04-dispatch-and-tracking 05-driver-shifts 06-transfer-fare; do
+  docker cp "scripts/sqlserver/${f}.sql" sqlserver:/tmp/
+  docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd \
+    -S localhost -U sa -P 'Ambulance@2026' -C -b -f 65001 -i "/tmp/${f}.sql"
+done
 
 # 2. 重新编译后端
 cd backend
@@ -208,9 +214,12 @@ cd ..
 # 3. 重启后端（终端 A）
 bash /workspace/ambulance-transfer/run-backend.sh
 
-# 4. 重启前端（终端 B，依赖未变时可跳过 npm ci）
-cd frontend-pc && npm run dev
+# 4. 前端新增 leaflet 地图依赖，必须重新安装依赖后启动（终端 B）
+cd frontend-pc
+npm ci
+npm run dev
 ```
+
 
 ---
 

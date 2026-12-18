@@ -64,4 +64,15 @@ public class CompanyOrderController {
     /** 中标车行的调度员对已送达订单做费用结算。 */
     @PostMapping("/{id}/settle")
     public TransferOrder settle(@PathVariable long id, @Valid @RequestBody OrderRequests.Settle request, @AuthenticationPrincipal UserPrincipal user) { return orders.settle(id, request, user); }
+    @PostMapping("/{id}/reroute")
+    public TransferOrder reroute(@PathVariable long id, @Valid @RequestBody OrderRequests.Reroute request,
+                                 @AuthenticationPrincipal UserPrincipal user) {
+        return orders.reroute(id, request, user);
+    }
+
+    @PostMapping("/{id}/terminate")
+    public TransferOrder terminate(@PathVariable long id, @Valid @RequestBody OrderRequests.Terminate request,
+                                   @AuthenticationPrincipal UserPrincipal user) {
+        return orders.terminate(id, request, user);
+    }
 }

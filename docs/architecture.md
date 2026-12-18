@@ -2,14 +2,14 @@
 
 ## 需求来源与技术选择
 
-原始依据：`文档存放/基础大纲.docx`。采用单仓库：PC 调度端和未来小程序共用 Spring Boot 后端。数据库使用 SQL Server，持久层使用 MyBatis；Spring Security + BCrypt + JWT 提供登录与角色控制。
+根据 `文档存放/基础大纲.docx` 采用单仓库，PC 调度端和[微信小程序](../frontend-miniprogram/README.md)共用 Spring Boot 后端。数据库使用 SQL Server，持久层使用 MyBatis，Spring Security + BCrypt + JWT 提供登录与角色控制。
 
 PC 端通过 Vue Router 校验角色并显示对应导航；JWT 存在标签页 sessionStorage，401 清理凭据并返回登录页。基础资料、模拟下单、订单池、报价、派车、司机任务与订单监管已接入真实接口；订单列表和详情复用 OrderBoard / OrderDetails，每 10 秒轮询，页面卸载后停止。人员管理复用 StaffManager，派车表单使用 DispatchForm。
 
 ```mermaid
 flowchart LR
   PC[Vue 3 PC 调度端] --> API[Spring Boot REST API]
-  Mini[未来小程序] -.-> API
+  Mini[微信小程序 顾客与司机] --> API
   API --> Service[业务 Service / 订单状态机]
   Service --> Mapper[MyBatis Mapper]
   Mapper --> DB[(SQL Server)]
@@ -78,13 +78,13 @@ stateDiagram-v2
   CANCELLED --> [*]
 ```
 
-骨架默认患者上车后不允许普通取消；若需要处理中途终止，应增加专门的异常流程。创建订单需在同一事务写入首条 `from_status=NULL` 日志。报价选择需锁定/条件更新同一订单行，并同步中标、落标、金额和日志；仅分别更新报价记录不足以避免多报价同时中标。
+患者上车后的途中改送和异常终止有独立入口。创建订单需在同一事务写入首条 `from_status=NULL` 日志。报价选择需锁定同一订单行并条件更新，同步保存中标、落标、金额和日志。
 
 派车、送达释放与取消均已实现。取消遵循以下约定：
 
 - **下单人**（模拟下单创建者）只能取消未派车的订单（`PENDING_QUOTE` / `QUOTING` / `CONFIRMED`）；
 - **管理员**可取消任何未完成订单，包括途中订单（`DISPATCHED` / `EN_ROUTE` / `ARRIVED`），用于处理异常终止；
-- `ON_BOARD` 之后状态机不允许迁移到 `CANCELLED`，与"患者上车后不允许普通取消"的约定一致，中途终止需后续增加专门的异常流程；
+- `ON_BOARD` 可由管理员或归属车行调度员登记改送，状态继续保持 `ON_BOARD`。患者已交接时可登记异常终止并迁移到 `TERMINATED`，车辆根据可用性进入 `IDLE` 或 `MAINTENANCE`；
 - 取消必须填写原因，写入 `transfer_order.cancel_reason` 并计入订单时间轴；
 - 已派车订单取消时，会把车辆从 `TASK` 放回 `IDLE`；人员无需显式释放，`StaffMapper.activeTasks` 按订单状态统计，`CANCELLED` 已不计入。
 
@@ -98,4 +98,6 @@ stateDiagram-v2
 
 所有已实现的业务状态修改经过状态机、数据库事务及条件更新，并写日志；数据库 CHECK 只校验状态值，不校验业务流转路径。
 
-PC 阶段继续暂缓真实地图路径、支付、WebSocket、多城市和小程序授权。
+一键叫车先提交订单与初始日志，再尝试自动派车。任务按下次重试时间和订单编号取单，取出的订单推迟到下一次重试窗口，避免持续无资源的订单占满批次。管理员可在订单详情查看等待原因并立即重新匹配。按距离尝试候选车辆时，每次事务沿用订单、车行、车辆和人员的锁定顺序，并在尝试下一候选前提交或结束事务。
+
+真实道路路线规划、支付、多城市和小程序授权仍在后续范围。

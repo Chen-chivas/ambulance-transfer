@@ -94,9 +94,10 @@ public class OrderService {
             hideAssignment(order);
         }
         boolean driver = "DRIVER".equals(view);
+        boolean includeExceptions = driver || (company && user.companyId().equals(order.assignedCompanyId));
         applyQuoteDeadline(order);
         return new Detail(order, driver ? List.of() : quotes.list(id, company ? user.companyId() : null, today()),
-            logs.list(id, company || driver), ratings.findByOrder(id));
+            logs.list(id, company || driver, includeExceptions), ratings.findByOrder(id));
     }
 
     private void hideAssignment(TransferOrder order) {
@@ -192,14 +193,14 @@ public class OrderService {
      * </ul>
      *
      * <p>{@code ON_BOARD} 之后状态机不允许迁移到 {@code CANCELLED}，因此已上车订单
-     * 无法走普通取消，需要专门的异常流程（后续阶段再补充）。
+     * 通过途中改送或异常终止处理。
      */
     @Transactional
     public TransferOrder cancel(long id, OrderRequests.Cancel request, UserPrincipal user) {
         var order = orders.lock(id);
         if (order == null) throw ApiException.notFound();
 
-        if (List.of("COMPLETED", "CANCELLED").contains(order.status)) {
+        if (List.of("COMPLETED", "CANCELLED", "TERMINATED").contains(order.status)) {
             throw new BusinessException("订单已结束（" + order.status + "），无法取消");
         }
 
@@ -207,7 +208,7 @@ public class OrderService {
         boolean owner = orders.owns(id, user.id()) > 0;
         if (!admin) {
             if (!owner) throw ApiException.notFound();
-            if (!List.of("PENDING_QUOTE", "QUOTING", "CONFIRMED").contains(order.status)) {
+            if (!List.of("WAITING_DISPATCH", "PENDING_QUOTE", "QUOTING", "CONFIRMED").contains(order.status)) {
                 throw new BusinessException("车辆已派出，请联系管理员处理取消");
             }
         }
@@ -216,21 +217,62 @@ public class OrderService {
             com.ambtransfer.enums.OrderStatus.CANCELLED);
 
         String reason = request.reason().trim();
+        if (order.assignedVehicleId != null && order.assignedCompanyId != null) releaseVehicle(order, "IDLE");
         if (orders.cancel(id, order.status, reason) != 1) {
             throw new BusinessException("订单状态已变化，请刷新后重试");
-        }
-
-        // 已派车（含途中）时车辆处于 TASK，取消必须把车辆放回 IDLE，否则车辆会被永久占用。
-        // 人员无需显式释放：StaffMapper.activeTasks 按订单状态统计，CANCELLED 已不计入。
-        if (order.assignedVehicleId != null && order.assignedCompanyId != null) {
-            jdbc.update("UPDATE dbo.vehicle SET status='IDLE', updated_at=SYSUTCDATETIME() "
-                    + "WHERE id=? AND company_id=? AND status='TASK'",
-                order.assignedVehicleId, order.assignedCompanyId);
         }
 
         log(id, order.status, "CANCELLED", admin ? "ADMIN" : "MOCK_USER", user.id(),
             "STATUS_CHANGE", "取消订单：" + reason);
         return orders.find(id);
+    }
+
+    private TransferOrder onboardOrder(long id, UserPrincipal user) {
+        var order = orders.lock(id);
+        if (order == null || !("ADMIN".equals(user.role()) || ("DISPATCHER".equals(user.role())
+                && user.companyId() != null && user.companyId().equals(order.assignedCompanyId)))) {
+            throw ApiException.notFound();
+        }
+        if (!"ON_BOARD".equals(order.status)) throw new BusinessException("仅患者已上车的订单可登记途中处置");
+        return order;
+    }
+
+    @Transactional
+    public TransferOrder reroute(long id, OrderRequests.Reroute request, UserPrincipal user) {
+        var order = onboardOrder(id, user);
+        String destination = request.destination().trim();
+        if (destination.equals(order.destAddress)) throw new BusinessException("请填写新的目的地");
+        if ((request.latitude() == null) != (request.longitude() == null)) {
+            throw new BusinessException("请同时填写目的地经纬度");
+        }
+        if (orders.reroute(id, destination, request.latitude(), request.longitude()) != 1) {
+            throw new BusinessException("订单已变化，请刷新后重试");
+        }
+        log(id, order.status, order.status, user.role(), user.id(), "TRIP_EXCEPTION",
+            "途中改送：" + order.destAddress + " → " + destination + "；原因：" + request.reason().trim());
+        return orders.find(id);
+    }
+
+    @Transactional
+    public TransferOrder terminate(long id, OrderRequests.Terminate request, UserPrincipal user) {
+        var order = onboardOrder(id, user);
+        OrderStateMachine.validate(com.ambtransfer.enums.OrderStatus.ON_BOARD, com.ambtransfer.enums.OrderStatus.TERMINATED);
+        boolean ready = Boolean.TRUE.equals(request.vehicleReady());
+        releaseVehicle(order, ready ? "IDLE" : "MAINTENANCE");
+        if (orders.terminate(id) != 1) throw new BusinessException("订单已变化，请刷新后重试");
+        log(id, order.status, "TERMINATED", user.role(), user.id(), "TRIP_EXCEPTION",
+            "异常终止：" + request.reason().trim() + "；交接结果：" + request.handover().trim()
+                + "；车辆：" + (ready ? "可重新派车" : "进入维护，检查后恢复"));
+        return orders.find(id);
+    }
+
+    private void releaseVehicle(TransferOrder order, String status) {
+        if (order.assignedCompanyId == null || order.assignedVehicleId == null
+                || companies.lock(order.assignedCompanyId) == null
+                || jdbc.update("UPDATE dbo.vehicle SET status=?, updated_at=SYSUTCDATETIME() WHERE id=? AND company_id=? AND status='TASK'",
+                    status, order.assignedVehicleId, order.assignedCompanyId) != 1) {
+            throw new BusinessException("释放任务车辆失败，请检查车辆状态");
+        }
     }
 
     /**
@@ -249,7 +291,7 @@ public class OrderService {
 
         boolean admin = "ADMIN".equals(user.role());
         boolean ownCompany = order.assignedCompanyId != null && order.assignedCompanyId.equals(user.companyId());
-        if (!admin && !ownCompany) throw ApiException.notFound();
+        if (!admin && (!ownCompany || !"DISPATCHER".equals(user.role()))) throw ApiException.notFound();
 
         if (!"COMPLETED".equals(order.status)) {
             throw new BusinessException("仅已送达的订单可以结算，当前状态：" + order.status);
@@ -259,20 +301,25 @@ public class OrderService {
         }
 
         BigDecimal actual = request.actualAmount().setScale(2);
-        BigDecimal quoted = order.finalAmount;
+        boolean metered = order.fareBase != null;
+        if (metered && request.billedKm() == null) throw new BusinessException("请核实并填写实际载客公里数");
+        if (!metered && request.billedKm() != null) throw new BusinessException("此订单没有里程费率");
+        BigDecimal quoted = metered ? order.fareFor(request.billedKm()) : order.finalAmount;
+        boolean changedKm = metered && order.reportedKm != null && order.reportedKm.compareTo(request.billedKm()) != 0;
         // 实收与报价不一致时必须写明原因，否则账目无法追溯。
-        if (quoted != null && actual.compareTo(quoted) != 0
+        if ((changedKm || (metered && request.emptyRunFee()) || (quoted != null && actual.compareTo(quoted) != 0))
             && (request.feeRemark() == null || request.feeRemark().isBlank())) {
-            throw new BusinessException("实收金额与报价不一致，请填写费用备注说明原因");
+            throw new BusinessException("调整里程、金额或收取空驶费时请填写费用备注");
         }
 
         String remark = request.feeRemark() == null ? null : request.feeRemark().trim();
-        if (orders.settle(id, actual, Boolean.TRUE.equals(request.emptyRunFee()), remark) != 1) {
+        if (orders.settle(id, actual, Boolean.TRUE.equals(request.emptyRunFee()), remark, request.billedKm()) != 1) {
             throw new BusinessException("订单状态已变化，请刷新后重试");
         }
 
         log(id, "COMPLETED", "COMPLETED", admin ? "ADMIN" : "DISPATCHER", user.id(), "FEE_CHANGE",
-            "费用结算：报价 " + (quoted == null ? "未定" : quoted.toPlainString())
+            (metered ? "费用结算：核实载客 " + request.billedKm() + " 公里，应收 " : "费用结算：报价 ")
+                + (quoted == null ? "未定" : quoted.toPlainString())
                 + "，实收 " + actual.toPlainString()
                 + (Boolean.TRUE.equals(request.emptyRunFee()) ? "，含空驶费" : "")
                 + (remark == null ? "" : "，备注：" + remark));
@@ -414,6 +461,7 @@ public class OrderService {
 
     private static String statusLabel(String status) {
         return switch (status == null ? "" : status) {
+            case "WAITING_DISPATCH" -> "正在自动匹配";
             case "PENDING_QUOTE" -> "等待报价";
             case "QUOTING" -> "报价中";
             case "CONFIRMED" -> "已确认";
@@ -423,6 +471,7 @@ public class OrderService {
             case "ON_BOARD" -> "患者已上车";
             case "COMPLETED" -> "已完成";
             case "CANCELLED" -> "已取消";
+            case "TERMINATED" -> "异常终止";
             default -> status == null ? "" : status;
         };
     }

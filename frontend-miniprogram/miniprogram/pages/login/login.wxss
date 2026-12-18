@@ -1,0 +1,6 @@
+.intro { padding: 54rpx 38rpx 68rpx; }
+.brand { display: flex; align-items: center; font-weight: 600; letter-spacing: 3rpx; }
+.mark { background: white; border-radius: 14rpx; width: 52rpx; height: 52rpx; position: relative; margin-right: 16rpx; }
+.mark::before, .mark::after { content: ""; position: absolute; background: #008475; border-radius: 2rpx; left: 11rpx; top: 21rpx; width: 30rpx; height: 10rpx; }
+.mark::after { transform: rotate(90deg); }
+.title { margin: 48rpx 0 8rpx; }

@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type Role = 'ADMIN' | 'DISPATCHER' | 'DRIVER' | 'NURSE'
+export type Role = 'ADMIN' | 'CUSTOMER' | 'DISPATCHER' | 'DRIVER' | 'NURSE'
 export interface User { id: number; companyId: number | null; name: string; role: Role; username: string }
 const TOKEN_KEY = 'ambulance.access-token'
 export const token = ref(sessionStorage.getItem(TOKEN_KEY) || '')

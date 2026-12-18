@@ -1,6 +1,6 @@
 # SQL Server 数据库设计
 
-数据库：`ambulance_transfer`；默认 schema：`dbo`。建表源文件位于 `scripts/sqlserver/01-schema.sql`。
+数据库为 `ambulance_transfer`，默认 schema 为 `dbo`。基础建表文件为 `scripts/sqlserver/01-schema.sql`，新增评分、GPS 和派车重试字段分别由 02、03、04 迁移安装。已有数据库可执行 `scripts/init-db.ps1 -MigrateOnly`。
 
 | 表 | 用途 | 主要约束 |
 | --- | --- | --- |

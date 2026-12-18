@@ -1,0 +1,77 @@
+<view class="page">
+  <view class="error" wx:if="{{error}}" bindtap="onPullDownRefresh">{{error}}</view>
+  <view class="card hint center" wx:if="{{!order && !error}}">正在查询转运进度…</view>
+  <block wx:if="{{order}}">
+    <view class="hero">
+      <view class="small">{{order.level}}转运 · {{order.time}}</view>
+      <view class="title">{{order.label}}</view>
+      <view wx:if="{{order.cancelReason}}">{{order.cancelReason}}</view>
+      <view wx:if="{{order.dispatchWaitReason && order.status === 'WAITING_DISPATCH'}}">{{order.dispatchWaitReason}}</view>
+      <view wx:if="{{order.assignedPlateNo}}">{{order.assignedPlateNo}}　{{order.assignedDriverName}}　{{order.assignedNurseName || ''}}</view>
+      <view class="small" wx:if="{{order.assignedCompanyName}}">{{order.assignedCompanyName}}</view>
+    </view>
+    <view class="card">
+      <view class="route">
+        <view class="stop">{{order.originAddress}}</view>
+        <view class="stop end">{{order.destAddress}}</view>
+      </view>
+      <map wx:if="{{map.center}}" style="width:100%;height:420rpx" latitude="{{map.center.latitude}}" longitude="{{map.center.longitude}}" markers="{{map.markers}}" polyline="{{map.lines}}" include-points="{{map.bounds}}" scale="14" />
+      <view class="hint" wx:if="{{map.positionText}}">{{map.positionText}}</view>
+      <view class="hint" wx:if="{{map.lines.length}}">蓝线为已上报的行驶轨迹</view>
+      <view class="divider">{{order.userName}}　{{order.userPhone}}</view>
+      <view class="hint" wx:if="{{order.patientNote}}">{{order.patientNote}}</view>
+      <view class="row" wx:if="{{driver && step}}">
+        <text class="action" bindtap="callContact">联系顾客</text>
+        <text class="action" bindtap="navigate">{{order.status === 'ON_BOARD' ? '导航至目的地' : '导航至上车点'}}</text>
+      </view>
+    </view>
+    <view class="card" wx:if="{{driver && step}}">
+      <view class="heading">当前任务</view>
+      <view class="hint">仅在此页前台共享手机位置，离开或锁屏后请重新开启。请停车后操作。</view>
+      <button class="secondary" bindtap="toggleSharing">{{sharing ? '停止共享' : '开启位置共享'}}</button>
+      <view class="hint" wx:if="{{locationHint}}">{{locationHint}}</view>
+      <block wx:if="{{order.status === 'ON_BOARD' && order.fareBase != null}}">
+        <input type="digit" placeholder="实际载客公里数（选填）" bindinput="setKm" maxlength="8"/>
+        <view class="hint">仅记录上车至送达的里程，未填时由调度核实。</view>
+      </block>
+      <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="act">{{step.label}}</button>
+    </view>
+    <view class="card" wx:if="{{order.fareBase != null || order.status === 'COMPLETED'}}">
+      <view class="heading row">
+        <text>转运费用</text>
+        <text class="tag">{{order.actualAmount != null ? '已结算' : order.status === 'COMPLETED' ? '待核价' : '下单预估'}}</text>
+      </view>
+      <block wx:if="{{order.fareBase != null}}">
+        <view>预估 ¥{{order.estimatedAmount}} · 直线 {{order.estimateKm}} 公里</view>
+        <view class="hint">演示起步费 ¥{{order.fareBase}} 含 {{order.includedKm}} 公里，超出 ¥{{order.perKm}}/公里。按核实的载客里程结算。</view>
+        <view wx:if="{{order.reportedKm != null}}">司机上报 {{order.reportedKm}} 公里</view>
+        <view wx:if="{{order.billedKm != null}}">核实 {{order.billedKm}} 公里 · 应收 ¥{{order.meteredAmount}}</view>
+      </block>
+      <view class="divider" wx:if="{{order.actualAmount != null}}">实收 ¥{{order.actualAmount}} {{order.mayChargeEmptyRun ? '（含空驶费）' : ''}}</view>
+      <view class="hint" wx:if="{{order.feeRemark}}">{{order.feeRemark}}</view>
+    </view>
+    <view class="card" wx:if="{{!driver && order.status === 'COMPLETED' && ratingReady}}">
+      <view class="heading">服务评价</view>
+      <block wx:if="{{rating}}">{{rating.score}} 星　{{rating.comment || '感谢您的评价'}}</block>
+      <block wx:else>
+        <view class="row">
+          <text wx:for="{{stars}}" wx:key="*this" data-score="{{item}}" bindtap="pickScore" style="padding:10rpx;font-size:54rpx;color:{{item <= score ? '#da8412' : '#bccbd1'}}">★</text>
+        </view>
+        <textarea maxlength="500" placeholder="分享本次转运体验（选填）" bindinput="changeComment"/>
+        <button class="primary" disabled="{{busy}}" bindtap="rate">提交评价</button>
+      </block>
+    </view>
+    <view class="card">
+      <view class="heading">行程记录</view>
+      <view wx:for="{{timeline}}" wx:key="id" class="divider">
+        <view class="hint">{{item.time}}</view>
+        <view>{{item.title}}</view>
+      </view>
+      <view class="hint divider">订单号　{{order.orderNo}}</view>
+    </view>
+    <view class="card" wx:if="{{canCancel}}">
+      <input placeholder="如需取消，请填写原因" maxlength="500" bindinput="changeReason"/>
+      <button class="danger" bindtap="act" disabled="{{busy}}" loading="{{busy}}">取消订单</button>
+    </view>
+  </block>
+</view>

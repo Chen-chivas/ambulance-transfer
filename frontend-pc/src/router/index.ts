@@ -4,6 +4,8 @@ import { clearSession, currentUser, token } from '../api/session'
 import { ApiError, request } from '../api/http'
 
 export const navigation: { path: string; title: string; roles: Role[]; description: string; pending?: boolean }[] = [
+  { path: '/customer/orders', title: '一键叫车', roles: ['CUSTOMER', 'ADMIN'], description: '提交后自动派车，实时查看转运车辆。' },
+  { path: '/tracking', title: '实时定位地图', roles: ['ADMIN', 'DISPATCHER', 'DRIVER'], description: '查看车辆实时位置，接入 GPS 设备与司机手机。' },
   { path: '/admin/dashboard', title: '系统概览', roles: ['ADMIN'], description: '查看车行、车辆统计与服务状态。' },
   { path: '/admin/companies', title: '车行管理', roles: ['ADMIN'], description: '车行资料、资质审核与车辆维护。' },
   { path: '/admin/orders', title: '订单监管', roles: ['ADMIN'], description: '查询订单、报价与状态记录。' },
@@ -16,7 +18,7 @@ export const navigation: { path: string; title: string; roles: Role[]; descripti
   { path: '/mock/order', title: '模拟下单', roles: ['ADMIN'], description: '模拟转运下单、等待报价与选择车行。' },
 ]
 
-export function homeFor(role?: Role) { return role === 'ADMIN' ? '/admin/dashboard' : role === 'DISPATCHER' ? '/company/vehicles' : role === 'DRIVER' ? '/driver/tasks' : '/forbidden' }
+export function homeFor(role?: Role) { return role === 'CUSTOMER' ? '/customer/orders' : role === 'ADMIN' ? '/admin/dashboard' : role === 'DISPATCHER' ? '/company/vehicles' : role === 'DRIVER' ? '/driver/tasks' : '/forbidden' }
 
 const router = createRouter({
   history: createWebHistory(),
@@ -25,7 +27,9 @@ const router = createRouter({
     { path: '/login', component: () => import('../views/Login.vue'), meta: { title: '登录', public: true } },
     ...navigation.map((item) => ({
       path: item.path,
-      component: item.path === '/admin/dashboard' ? () => import('../views/admin/Dashboard.vue')
+      component: item.path === '/customer/orders' ? () => import('../views/CustomerOrders.vue')
+        : item.path === '/tracking' ? () => import('../views/LiveTracking.vue')
+        : item.path === '/admin/dashboard' ? () => import('../views/admin/Dashboard.vue')
         : item.path === '/admin/companies' ? () => import('../views/admin/Companies.vue')
         : item.path === '/company/vehicles' ? () => import('../views/company/Vehicles.vue')
         : item.path === '/company/orders' ? () => import('../views/company/OrderPool.vue')

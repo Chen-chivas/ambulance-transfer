@@ -6,7 +6,7 @@ import { money, orderTime, stars } from '../../api/orders'
 interface CompanyStats {
   company: { id: number; name: string; auditStatus: string; licenseExpireAt: string }
   orders: {
-    wonOrders: number; completedOrders: number; cancelledOrders: number
+    wonOrders: number; completedOrders: number; cancelledOrders: number; terminatedOrders: number
     activeOrders: number; settledOrders: number
     quotedRevenue: number; actualRevenue: number
   }
@@ -75,7 +75,7 @@ const ratingMax = computed(() => Math.max(1, ...dist.value.map((d) => d.count)))
     <div class="section-heading"><h2>核心指标</h2><span>中标率 = 中标报价 / 总报价</span></div>
     <section class="stats-grid">
       <el-card shadow="never"><p>中标订单</p><strong>{{ data.orders.wonOrders }}</strong><small>已完成 {{ data.orders.completedOrders }} 单</small></el-card>
-      <el-card shadow="never"><p>执行中</p><strong>{{ data.orders.activeOrders }}</strong><small>已取消 {{ data.orders.cancelledOrders }} 单</small></el-card>
+      <el-card shadow="never"><p>执行中</p><strong>{{ data.orders.activeOrders }}</strong><small>已取消 {{ data.orders.cancelledOrders }} 单 · 异常终止 {{ data.orders.terminatedOrders }} 单</small></el-card>
       <el-card shadow="never"><p>中标率</p><strong>{{ data.winRate }}%</strong><small>共报价 {{ data.quotes.bidCount }} 次，中标 {{ data.quotes.wonQuotes }} 次</small></el-card>
       <el-card shadow="never"><p>平均评分</p><strong>{{ Number(data.rating.avgScore).toFixed(1) }}</strong><small>{{ data.rating.ratingCount }} 条评价 · {{ stars(data.rating.avgScore) }}</small></el-card>
     </section>

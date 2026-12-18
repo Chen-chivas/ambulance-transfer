@@ -69,6 +69,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/api/health", "/api/health/db").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/gps/report").permitAll()
+                .requestMatchers("/api/customer/**").hasAnyRole("CUSTOMER", "ADMIN")
+                .requestMatchers("/api/tracking/**").hasAnyRole("CUSTOMER", "ADMIN", "DISPATCHER", "DRIVER")
                 .requestMatchers("/api/auth/me").authenticated()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/mock/**").hasRole("ADMIN")

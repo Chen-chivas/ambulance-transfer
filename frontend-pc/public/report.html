@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>车辆定位上报</title>
+  <style>
+    body { max-width: 32rem; margin: 2rem auto; padding: 0 1rem; color: #172f37; font: 1rem/1.6 system-ui, sans-serif; }
+    label { display: block; margin: 1rem 0; font-weight: 600; }
+    input { box-sizing: border-box; display: block; width: 100%; margin-top: .35rem; }
+    input, button { padding: .55rem .7rem; border: 1px solid #759098; border-radius: .4rem; font: inherit; }
+    button { margin-right: .4rem; }
+    #start:not(:disabled) { background: #0f766e; border-color: #0f766e; color: white; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>车辆定位上报</h1>
+    <p>填写实时定位地图中为这辆车创建的设备密钥。授权定位后，请让页面保持在前台。</p>
+    <form id="report-form" autocomplete="off">
+      <label>设备密钥<input id="token" type="password" autocapitalize="off" spellcheck="false" required></label>
+      <button id="start" type="submit">开始上报</button>
+      <button id="stop" type="button" disabled>停止上报</button>
+    </form>
+    <p id="status" role="status"></p>
+  </main>
+  <script>
+    const form = document.querySelector('#report-form');
+    const tokenInput = document.querySelector('#token');
+    const start = document.querySelector('#start');
+    const stop = document.querySelector('#stop');
+    const statusMessage = document.querySelector('#status');
+    let session = null;
+
+    function stopReporting(message) {
+      const active = session;
+      if (!active) return;
+
+      session = null;
+      clearInterval(active.timer);
+      active.request?.abort();
+      tokenInput.disabled = start.disabled = false;
+      stop.disabled = true;
+      statusMessage.textContent = message;
+    }
+
+    async function reportPosition(active, position) {
+      const { latitude, longitude, accuracy } = position.coords;
+      const report = {
+        latitude,
+        longitude,
+        recordedAt: new Date(position.timestamp).toISOString(),
+        accuracy: Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 10_000 ? accuracy : undefined
+      };
+      const controller = new AbortController();
+      active.request = controller;
+      const timeout = setTimeout(() => controller.abort(), 8_000);
+
+      try {
+        const response = await fetch('/api/gps/report', {
+          method: 'POST',
+          headers: {
+            'X-Device-Token': active.token,
+            'Content-Type': 'application/json'
+          },
+          signal: controller.signal,
+          body: JSON.stringify(report)
+        });
+        if (session !== active) return;
+        if (response.status === 401 || response.status === 403) {
+          stopReporting('设备密钥无效或已停用，请检查密钥后重新开始。');
+          return;
+        }
+        if (response.status !== 204) {
+          const detail = await response.json().catch(() => null);
+          throw new Error(detail?.message || ('HTTP ' + response.status));
+        }
+
+        active.lastReportedAt = position.timestamp;
+        const time = new Date(position.timestamp).toLocaleTimeString('zh-CN');
+        const accuracyText = report.accuracy === undefined ? '' : '，精度约 ' + Math.round(accuracy) + ' 米';
+        statusMessage.textContent = '已上报 ' + time + ' 的定位' + accuracyText;
+      } catch (error) {
+        if (session === active) {
+          const reason = error.name === 'AbortError' ? '请求超时' : error.message;
+          statusMessage.textContent = '上报失败（' + reason + '），将自动重试。';
+        }
+      } finally {
+        clearTimeout(timeout);
+        active.request = null;
+      }
+    }
+
+    function acquirePosition(active) {
+      if (session !== active || document.hidden || active.locating || active.request) return;
+      active.locating = true;
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          active.locating = false;
+          if (session === active && !document.hidden && position.timestamp > active.lastReportedAt) {
+            void reportPosition(active, position);
+          }
+        },
+        error => {
+          active.locating = false;
+          if (session !== active) return;
+          if (error.code === 1) stopReporting('请在浏览器设置中允许定位，再重新开始。');
+          else statusMessage.textContent = '暂时无法定位，请到开阔处等待定位。';
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 }
+      );
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (session) return;
+
+      const token = tokenInput.value.trim();
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+        statusMessage.textContent = '请粘贴实时定位地图中创建的完整设备密钥。';
+        return;
+      }
+      if (!window.isSecureContext || !navigator.geolocation) {
+        statusMessage.textContent = '请用手机浏览器打开受信任的 HTTPS 地址。';
+        return;
+      }
+
+      const active = { token, lastReportedAt: 0, locating: false, request: null };
+      session = active;
+      tokenInput.disabled = start.disabled = true;
+      stop.disabled = false;
+      statusMessage.textContent = '等待手机定位';
+      active.timer = setInterval(() => acquirePosition(active), 5_000);
+      acquirePosition(active);
+    });
+
+    stop.addEventListener('click', () => stopReporting('已停止上报'));
+    document.addEventListener('visibilitychange', () => {
+      if (session && !document.hidden) acquirePosition(session);
+    });
+    window.addEventListener('pagehide', () => stopReporting('已停止上报'));
+  </script>
+</body>
+</html>

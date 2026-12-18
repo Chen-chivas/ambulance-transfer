@@ -1,0 +1,22 @@
+<view class="page">
+  <view class="hero intro">
+    <view class="brand"><view class="mark"></view>安心转运</view>
+    <view class="title">从上车到送达</view>
+    <view>呼叫转运车辆，随时查看行程进度</view>
+  </view>
+  <form bindsubmit="submit">
+    <view class="card">
+      <view class="heading">{{register ? '顾客注册' : '顾客 / 司机登录'}}</view>
+      <input name="username" maxlength="50" placeholder="登录账号" />
+      <input name="password" password maxlength="72" placeholder="{{register ? '密码，至少 10 个字符' : '密码'}}" />
+      <block wx:if="{{register}}">
+        <input name="name" maxlength="50" placeholder="联系人姓名" />
+        <input name="phone" maxlength="30" placeholder="联系电话" />
+      </block>
+      <view class="error" wx:if="{{error}}">{{error}}</view>
+      <button class="primary" form-type="submit" disabled="{{busy}}" loading="{{busy}}">{{register ? '注册并登录' : '登录'}}</button>
+      <button class="link" bindtap="toggle">{{register ? '已有账号，返回登录' : '首次叫车，注册顾客账号'}}</button>
+    </view>
+  </form>
+  <view class="hint center">仅供非急救转运使用，紧急情况请拨打 120</view>
+</view>

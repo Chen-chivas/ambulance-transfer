@@ -38,6 +38,7 @@
 | GET | /company/orders/{id}/resources | 待派车订单的可用车辆、司机和护士 |
 | POST | /company/orders/{id}/dispatch | 分配资源，订单转为 DISPATCHED |
 | GET | /driver/tasks | 当前司机被指派的任务，支持订单分页筛选 |
+| GET | /driver/tasks/availability | 当前司机的人员资料、每日班次 shift 和接单状态 availability |
 | GET | /driver/tasks/{id} | 当前司机的任务详情与状态时间轴 |
 | POST | /driver/tasks/{id}/depart | DISPATCHED → EN_ROUTE |
 | POST | /driver/tasks/{id}/arrive | EN_ROUTE → ARRIVED |
@@ -99,6 +100,8 @@
 
 ## 人员、派车与司机履约
 
+自动派车订单的预估、司机上报里程、调度核价和顾客评价接口见[转运计费与履约](fare.md)。
+
 ```jsonc
 // POST /company/staff，管理员的指定车行接口使用相同结构
 {"name":"王师傅","phone":"13800000000","role":"DRIVER","certNo":"CERT-001","certExpireAt":"2027-12-31","username":"driver01","password":"at-least-10-characters"}
@@ -134,7 +137,11 @@
 {"score": 5, "comment": "司机准时到达，车内干净"}
 ```
 
-取消原因必填（最多 500 字），写入 `transfer_order.cancel_reason` 并记入订单时间轴。下单人只能取消 `PENDING_QUOTE/QUOTING/CONFIRMED`；管理员可额外取消 `DISPATCHED/EN_ROUTE/ARRIVED`。`ON_BOARD` 之后状态机禁止取消。已派车订单取消时，车辆由 `TASK` 放回 `IDLE`，人员由 `activeTasks` 按订单状态自动释放。重复取消或对已结束订单取消返回 409。
+取消原因必填（最多 500 字），写入 `transfer_order.cancel_reason` 并记入订单时间轴。下单人可取消 `WAITING_DISPATCH/PENDING_QUOTE/QUOTING/CONFIRMED`，管理员可额外取消 `DISPATCHED/EN_ROUTE/ARRIVED`。已派车订单取消时，车辆由 `TASK` 放回 `IDLE`，人员由订单状态自动释放。重复取消或对已结束订单取消返回 409。
+
+患者上车后可用 `POST /api/admin/orders/{id}/reroute` 或 `POST /api/company/orders/{id}/reroute` 登记改送。请求包含 `destination`、`reason` 和可成对填写的 `latitude`、`longitude`。改送后继续履约。相同路径前缀下的 `/{id}/terminate` 登记异常终止，请求包含 `reason`、`handover`、`vehicleReady`。订单进入 `TERMINATED`，人员释放，车辆按确认结果进入 `IDLE` 或 `MAINTENANCE`。两项操作均写入 `TRIP_EXCEPTION` 时间轴，只允许管理员或所属车行调度员执行。
+
+管理员可用 `POST /api/admin/orders/{id}/retry-dispatch` 立即尝试匹配等待中的自动派车订单。响应为当前订单，仍在等待时可读取 `dispatchWaitReason`。
 
 费用结算仅对 `COMPLETED` 且尚未结算的订单生效，条件更新保证只能提交一次。实收金额可为 0 但不得为负；实收与报价不一致时 `feeRemark` 必填，否则返回 409。写入 `actual_amount`、`may_charge_empty_run`、`fee_remark`。
 
@@ -197,6 +204,6 @@
 | --- | --- |
 | 地图与路径 | 真实里程、预计到达时间 |
 | 支付 | 在线支付与对账 |
-| 小程序 | 授权登录与下单 |
+| 小程序 | 微信身份授权与账号绑定 |
 
 地图路径、支付和小程序授权仍暂缓。

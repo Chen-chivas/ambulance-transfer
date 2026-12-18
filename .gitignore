@@ -3,6 +3,7 @@ frontend-pc/node_modules/
 frontend-pc/dist/
 frontend-pc/test-results/
 frontend-pc/playwright-report/
+frontend-miniprogram/project.private.config.json
 .idea/
 .vscode/
 *.log
@@ -11,3 +12,5 @@ frontend-pc/playwright-report/
 !.env.example
 *.local
 .DS_Store
+屏幕截图*.png
+文档存放/司机账号与排班*.html

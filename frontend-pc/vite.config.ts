@@ -9,7 +9,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080',
-        changeOrigin: true,
+        // Keep the browser's host so Spring sees proxied requests as same-origin.
+        changeOrigin: false,
       },
     },
   },

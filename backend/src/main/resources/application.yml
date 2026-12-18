@@ -25,8 +25,16 @@ mybatis:
     map-underscore-to-camel-case: true
 
 app:
+  database:
+    name: ${DB_NAME:ambulance_transfer}
+  dispatch:
+    retry-ms: ${AUTO_DISPATCH_RETRY_MS:5000}
+    retry-delay-seconds: ${AUTO_DISPATCH_RETRY_DELAY_SECONDS:15}
+    initial-delay-ms: ${AUTO_DISPATCH_INITIAL_DELAY_MS:10000}
   mock-orders:
     enabled: ${MOCK_ORDERS_ENABLED:false}
+  tracking:
+    retention-days: ${GPS_RETENTION_DAYS:0}
   auth:
     jwt-secret: ${JWT_SECRET:}
   bootstrap:

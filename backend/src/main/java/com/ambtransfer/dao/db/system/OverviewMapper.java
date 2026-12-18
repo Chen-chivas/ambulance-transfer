@@ -40,7 +40,8 @@ public interface OverviewMapper {
           COUNT_BIG(*) AS totalOrders,
           COUNT_BIG(CASE WHEN status = 'COMPLETED' THEN 1 END) AS completedOrders,
           COUNT_BIG(CASE WHEN status = 'CANCELLED' THEN 1 END) AS cancelledOrders,
-          COUNT_BIG(CASE WHEN status NOT IN ('COMPLETED', 'CANCELLED') THEN 1 END) AS activeOrders,
+          COUNT_BIG(CASE WHEN status = 'TERMINATED' THEN 1 END) AS terminatedOrders,
+          COUNT_BIG(CASE WHEN status NOT IN ('COMPLETED', 'CANCELLED', 'TERMINATED') THEN 1 END) AS activeOrders,
           COUNT_BIG(CASE WHEN actual_amount IS NOT NULL THEN 1 END) AS settledOrders,
           ISNULL(SUM(CASE WHEN status = 'COMPLETED' THEN final_amount END), 0) AS quotedRevenue,
           ISNULL(SUM(actual_amount), 0) AS actualRevenue

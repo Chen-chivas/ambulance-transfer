@@ -1,5 +1,7 @@
 # 救护车转运调度系统
 
+顾客可注册后使用 **一键叫车**，提交后自动派车并打开订单跟车地图。管理员、调度员和司机可从侧栏进入 **实时定位地图**。已有数据库需应用 `scripts/sqlserver/02-add-order-rating.sql`、`03-live-dispatch.sql`、`04-dispatch-and-tracking.sql`、`05-driver-shifts.sql` 与 `06-transfer-fare.sql` 后重启服务。GPS 接口、手机定位和模拟演练见 [实时定位与自动接单说明](docs/live-tracking.md)。微信开发者工具可直接导入 `frontend-miniprogram`，详见 [小程序调试与手机网页发布](frontend-miniprogram/README.md)。
+
 根据 `文档存放/基础大纲.docx` 建立的 PC 优先项目。采用 Spring Boot + Vue 3 技术路线，数据库使用 **SQL Server**。
 
 ## 当前范围
@@ -7,9 +9,9 @@
 - 后端：Spring Boot 3.5、Java 21、MyBatis、SQL Server、Spring Security、BCrypt、JWT、订单状态机。
 - PC 前端：Vue 3、Vite、TypeScript、Vue Router、Pinia、Element Plus，登录、系统概览、车行管理、车辆与人员管理、模拟下单、订单池、派车调度、司机任务和订单监管。
 - 数据库：六张核心表、外键、状态约束、报价唯一中标索引、订单时间轴索引。
-- 小程序：仅预留目录。
+- 移动端：微信原生小程序和手机网页支持顾客叫车、跟车、司机履约及前台定位。
 
-已完成阶段 0–3：登录与角色隔离、车行资质审核、车辆与人员资料、调度及司机账号，以及模拟下单 → 报价/改价 → 用户选标 → 派车 → 出发 → 到达 → 上车 → 送达。管理员可查看订单、报价、资源指派和时间轴。取消及订单统计留待后续阶段。
+系统已实现登录与角色隔离、车行审核、车辆与人员管理、报价链路、一键叫车与自动派车、司机履约、订单取消、费用结算、评价及统计。管理员可查看订单、报价、资源指派和时间轴。
 
 调度员只能维护所属车行的车辆、人员与报价，无法查看其他车行的待选报价及资源指派。报价、选标和派车检查有效资质与车辆；派车同时检查人员证书、角色和空闲状态。选标与派车使用事务、行锁和条件更新防止重复中标或资源被重复分配；送达后释放车辆和人员。
 
@@ -18,7 +20,7 @@
 ```text
 backend/                 Spring Boot 后端
 frontend-pc/             PC 调度工作台
-frontend-miniprogram/    小程序预留
+frontend-miniprogram/    微信小程序（顾客和司机）
 docs/                    架构、接口、数据库与开发路线
 scripts/                 SQL Server 初始化和启动脚本
 文档存放/                 原始需求文档
@@ -36,7 +38,11 @@ scripts/                 SQL Server 初始化和启动脚本
 .\scripts\init-db.ps1 -Server localhost
 ```
 
-也可在 SSMS 中依次执行 `scripts/sqlserver/00-create-database.sql` 和 `01-schema.sql`。数据库名称为 `ambulance_transfer`。初始化不插入业务数据或默认账号；表脚本使用事务，发现已有核心表会拒绝重复执行，避免覆盖数据。已有数据库请先检查结构，后续变更使用独立迁移脚本。
+在 SSMS 中手动初始化时，按顺序执行 `scripts/sqlserver/` 下编号 00 到 06 的七个脚本。默认数据库为 `ambulance_transfer`，初始化不插入业务数据或默认账号。已有数据库在启动新版后端前执行以下命令，按顺序应用 02 到 06：
+
+```powershell
+.\scripts\init-db.ps1 -Server localhost -MigrateOnly
+```
 
 ### 2. 配置并启动后端
 
@@ -87,7 +93,7 @@ IDE 直接运行主类时，先执行 `mvn.cmd process-resources`，再在 VM op
 
 访问 http://localhost:5173 ，使用初始化的账号登录。开发服务器将 `/api` 代理到 `http://127.0.0.1:8080`。如果后端端口改变，请在启动前设置 `$env:API_PROXY_TARGET`。
 
-系统概览中的后端服务与数据库均显示“已连接”时，前后端和 SQL Server 的连接验证完成。数据库健康检查仅验证连接与库名，不代替表结构初始化验证。
+系统概览中的后端服务与数据库均显示“已连接”时，前后端和 SQL Server 的连接及数据库关键结构验证完成。缺少后续迁移时，数据库健康检查返回 503 并提示执行迁移。
 
 ### 4. 验证下单、报价与选标
 
@@ -140,8 +146,10 @@ Remove-Item Env:RUN_SQLSERVER_TESTS
 
 集成测试覆盖真实登录与 JWT、基础资料、权限隔离、订单创建/报价/改价/选标、派车资质与人员证书重检、司机顺序推进、完整时间轴和送达资源释放。并发测试验证 10 次选标仅成功一次，以及不同订单竞争同一车辆、司机或护士仅一次派车成功。普通用例结束后回滚；并发用例提交独立测试数据后在 finally 中清理。SQL Server 自增序列会产生正常空号。未设置开关时跳过数据库集成测试。
 
-健康接口：`GET http://localhost:8080/api/health` 返回 `{"status":"ok"}`；`GET /api/health/db` 实际连接 SQL Server，成功返回库名，失败返回 503。
+健康接口 `GET http://localhost:8080/api/health` 检查后端运行状态。`GET /api/health/db` 检查 SQL Server 连接、目标库名及关键迁移结构，成功返回库名，失败返回 503。
 
-下一阶段完善订单取消、取消原因及取消时的资源释放，再补充费用与统计。生产部署关闭模拟下单，并按实际环境配置域名、HTTPS 和固定签名密钥。
+真实浏览器冒烟测试会通过实际接口创建车行、车辆、司机、顾客和订单。将后端连到专用空测试库，按 00 到 06 初始化，配置对应的 `DB_NAME` 和 `DB_URL`，并初始化管理员。停止正在使用测试端口 5174 的前端后，在 `frontend-pc` 目录设置 `API_PROXY_TARGET`（测试后端地址）、`SMOKE_ADMIN_USERNAME`、`SMOKE_ADMIN_PASSWORD` 和 `RUN_LIVE_SMOKE=true`，执行 `npm.cmd run test:e2e -- live-backend.spec.ts`。测试记录会保留在测试库中。
+
+患者上车后，管理员或所属车行调度员可在订单详情中登记途中改送或异常终止。异常终止需记录交接结果，并确认车辆可恢复空闲或进入维护。生产部署关闭模拟下单，并按实际环境配置域名、HTTPS、固定签名密钥和 GPS 保留周期。
 
 更多说明：[架构与阶段安排](docs/architecture.md)、[数据库设计](docs/database.md)、[接口清单](docs/api.md)。

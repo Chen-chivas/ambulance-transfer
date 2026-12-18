@@ -36,6 +36,9 @@ public interface OrderMapper {
     @Select("SELECT o.*, " + ASSIGNMENT_COLUMNS + ", c.name AS assigned_company_name FROM dbo.transfer_order o LEFT JOIN dbo.car_company c ON c.id = o.assigned_company_id " + ASSIGNMENT_JOINS + " WHERE o.id = #{id}")
     TransferOrder find(long id);
 
+    @Select("SELECT id FROM dbo.transfer_order WHERE order_no = #{orderNo}")
+    Long findIdByNumber(String orderNo);
+
     @Select("SELECT * FROM dbo.transfer_order WITH (UPDLOCK, HOLDLOCK) WHERE id = #{id}")
     TransferOrder lock(long id);
 
@@ -48,6 +51,23 @@ public interface OrderMapper {
     @Insert("INSERT INTO dbo.transfer_order(order_no, user_name, user_phone, origin_address, dest_address, service_level, patient_note) VALUES(#{orderNo}, #{userName}, #{userPhone}, #{originAddress}, #{destAddress}, #{serviceLevel}, #{patientNote})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(TransferOrder order);
+
+    @Insert("""
+        INSERT INTO dbo.transfer_order(order_no,user_name,user_phone,origin_address,dest_address,service_level,
+            patient_note,origin_lat,origin_lng,dest_lat,dest_lng,status,dispatch_mode,next_dispatch_at,
+            fare_base,included_km,per_km,estimate_km)
+        VALUES(#{orderNo},#{userName},#{userPhone},#{originAddress},#{destAddress},#{serviceLevel},#{patientNote},
+            #{originLat},#{originLng},#{destLat},#{destLng},'WAITING_DISPATCH','AUTO',SYSUTCDATETIME(),
+            #{fareBase},#{includedKm},#{perKm},#{estimateKm})
+        """)
+    @Options(useGeneratedKeys=true,keyProperty="id")
+    int insertInstant(TransferOrder order);
+
+    @Update("UPDATE dbo.transfer_order SET status='DISPATCHED',assigned_company_id=#{companyId},assigned_vehicle_id=#{vehicleId},assigned_driver_id=#{driverId},assigned_nurse_id=#{nurseId,jdbcType=BIGINT},next_dispatch_at=NULL,dispatch_wait_reason=NULL,updated_at=SYSUTCDATETIME() WHERE id=#{id} AND status='WAITING_DISPATCH' AND dispatch_mode='AUTO'")
+    int autoDispatch(@Param("id") long id,@Param("companyId") long companyId,@Param("vehicleId") long vehicleId,@Param("driverId") long driverId,@Param("nurseId") Long nurseId);
+
+    @Update("UPDATE dbo.transfer_order SET dispatch_wait_reason=#{reason} WHERE id=#{id} AND status='WAITING_DISPATCH' AND dispatch_mode='AUTO' AND (dispatch_wait_reason IS NULL OR dispatch_wait_reason<>#{reason})")
+    void dispatchWaiting(@Param("id") long id, @Param("reason") String reason);
 
     @Update("UPDATE dbo.transfer_order SET status = 'QUOTING', updated_at = SYSUTCDATETIME() WHERE id = #{id} AND status = 'PENDING_QUOTE'")
     int startQuoting(long id);
@@ -70,9 +90,16 @@ public interface OrderMapper {
      *
      * <p>{@code cancel_reason} 列在 01-schema.sql 中已预留，此前没有任何代码写入。
      */
-    @Update("UPDATE dbo.transfer_order SET status='CANCELLED', cancel_reason=#{reason}, updated_at=SYSUTCDATETIME() "
+    @Update("UPDATE dbo.transfer_order SET status='CANCELLED', cancel_reason=#{reason}, next_dispatch_at=NULL, dispatch_wait_reason=NULL, updated_at=SYSUTCDATETIME() "
             + "WHERE id=#{id} AND status=#{from}")
     int cancel(@Param("id") long id, @Param("from") String from, @Param("reason") String reason);
+
+    @Update("UPDATE dbo.transfer_order SET dest_address=#{destination}, dest_lat=#{latitude,jdbcType=DECIMAL}, dest_lng=#{longitude,jdbcType=DECIMAL}, updated_at=SYSUTCDATETIME() WHERE id=#{id} AND status='ON_BOARD'")
+    int reroute(@Param("id") long id, @Param("destination") String destination,
+                @Param("latitude") Double latitude, @Param("longitude") Double longitude);
+
+    @Update("UPDATE dbo.transfer_order SET status='TERMINATED', updated_at=SYSUTCDATETIME() WHERE id=#{id} AND status='ON_BOARD'")
+    int terminate(long id);
 
     /**
      * 费用结算：写入实收金额、空驶费标记与费用备注。
@@ -84,12 +111,12 @@ public interface OrderMapper {
      * </ul>
      */
     @Update("UPDATE dbo.transfer_order SET actual_amount=#{actualAmount}, may_charge_empty_run=#{emptyRunFee}, "
-            + "fee_remark=#{feeRemark}, updated_at=SYSUTCDATETIME() "
+            + "fee_remark=#{feeRemark}, billed_km=#{billedKm,jdbcType=DECIMAL}, updated_at=SYSUTCDATETIME() "
             + "WHERE id=#{id} AND status='COMPLETED' AND actual_amount IS NULL")
     int settle(@Param("id") long id,
                @Param("actualAmount") BigDecimal actualAmount,
                @Param("emptyRunFee") boolean emptyRunFee,
-               @Param("feeRemark") String feeRemark);
+               @Param("feeRemark") String feeRemark, @Param("billedKm") BigDecimal billedKm);
 
     /** 判断订单是否已结算，用于给出比"状态已变化"更准确的错误提示。 */
     @Select("SELECT COUNT(*) FROM dbo.transfer_order WHERE id = #{id} AND actual_amount IS NOT NULL")

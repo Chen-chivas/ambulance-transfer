@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getDatabaseHealth, getHealth } from '../api/health'
+import { messageOf } from '../api/http'
 
 type ConnectionStatus = 'unchecked' | 'ok' | 'error'
 
@@ -21,7 +22,9 @@ export const useSystemStore = defineStore('system', () => {
       backend.value = backendResult.status === 'fulfilled' && backendResult.value.status === 'ok' ? 'ok' : 'error'
       database.value = databaseResult.status === 'fulfilled' && databaseResult.value.status === 'ok' ? 'ok' : 'error'
       backendMessage.value = backend.value === 'ok' ? '服务运行正常' : '连接失败，请检查后端服务'
-      databaseMessage.value = database.value === 'ok' ? 'ambulance_transfer 连接正常' : '连接失败，请检查数据库配置'
+      databaseMessage.value = databaseResult.status === 'fulfilled' && databaseResult.value.status === 'ok'
+        ? `${databaseResult.value.database || 'SQL Server'} 连接和结构正常`
+        : databaseResult.status === 'rejected' ? messageOf(databaseResult.reason) : '数据库未就绪'
       checkedAt.value = new Date().toLocaleTimeString('zh-CN')
     } finally {
       loading.value = false

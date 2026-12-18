@@ -1,0 +1,33 @@
+page { background: #f4f7f9; color: #183441; font-size: 30rpx; line-height: 1.55; }
+.page { padding: 26rpx 28rpx 80rpx; padding-bottom: calc(80rpx + env(safe-area-inset-bottom)); word-break: break-all; }
+.card, .hero { margin-bottom: 24rpx; padding: 32rpx; border-radius: 30rpx; }
+.card { background: white; box-shadow: 0 6rpx 24rpx rgba(27,67,77,.045); }
+.hero { color: white; background: linear-gradient(115deg, #0b4654, #008876); }
+.title, .heading { font-weight: 650; }
+.title { font-size: 44rpx; margin: 8rpx 0; }
+.heading { font-size: 34rpx; margin-bottom: 20rpx; }
+.hint, .error, .small { font-size: 26rpx; }
+.hint { color: #59727b; }
+.center { text-align: center; }
+.error { color: #ad381e; padding: 20rpx; background: #fff2eb; border-radius: 16rpx; margin: 16rpx 0; }
+.row { display: flex; align-items: center; justify-content: space-between; }
+.row > view { min-width: 0; }
+input, textarea { background: #f4f7f9; padding: 0 20rpx; border-radius: 16rpx; margin: 18rpx 0; font-size: 30rpx; }
+input { height: 92rpx; }
+textarea { box-sizing: border-box; padding: 20rpx; width: 100%; height: 168rpx; }
+button.primary, button.secondary, button.link, button.danger { border-radius: 20rpx; width: 100%; font-size: 30rpx; font-weight: 550; margin: 20rpx 0 0; padding: 24rpx 12rpx; line-height: 1.4; }
+button::after { border: none; }
+button.primary { background: #00796b; color: white; }
+button.secondary, .tag { background: #e0f5f0; color: #00685e; }
+button.danger { background: #fff0eb; color: #b43b21; }
+button.link { background: transparent; padding: 12rpx 0; color: #00796b; }
+button[disabled] { opacity: .55; }
+.hero button { background: white; color: #00685e; }
+.tag { padding: 6rpx 18rpx; font-size: 25rpx; border-radius: 40rpx; }
+.muted { background: #eff3f6; color: #556c76; }
+.route { margin: 22rpx 0; font-weight: 550; }
+.stop { position: relative; padding: 8rpx 0 8rpx 36rpx; }
+.stop::before { content: ""; position: absolute; left: 0; top: 23rpx; width: 16rpx; height: 16rpx; border-radius: 50%; background: #008475; }
+.end::before { background: #e07643; }
+.divider { border-top: 1rpx solid #e6eef0; padding-top: 20rpx; margin-top: 22rpx; }
+.action { color: #00796b; font-weight: 550; padding: 12rpx 0; font-size: 28rpx; }

@@ -1,0 +1,16 @@
+{
+  "pages": ["pages/login/login", "pages/orders/orders", "pages/book/book", "pages/detail/detail"],
+  "window": {
+    "navigationBarTitleText": "安心转运",
+    "navigationBarBackgroundColor": "#f4f7f9",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f4f7f9",
+    "backgroundTextStyle": "dark"
+  },
+  "permission": {
+    "scope.userLocation": { "desc": "用于顾客设置上车点、选择地址或司机主动共享任务位置" }
+  },
+  "requiredPrivateInfos": ["getLocation", "chooseLocation"],
+  "sitemapLocation": "sitemap.json",
+  "style": "v2"
+}

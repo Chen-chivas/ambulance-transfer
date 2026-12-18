@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(HealthController.class)
 @org.springframework.context.annotation.Import(com.ambtransfer.config.SecurityConfig.class)
+@org.springframework.test.context.TestPropertySource(properties = "app.database.name=ambulance_transfer")
 class HealthControllerTest {
     @MockitoBean
     private com.ambtransfer.dao.db.staff.StaffMapper staffMapper;
@@ -31,9 +32,18 @@ class HealthControllerTest {
     @Test
     void readinessChecksTargetDatabase() throws Exception {
         when(databaseHealthMapper.databaseName()).thenReturn("ambulance_transfer");
+        when(databaseHealthMapper.schemaReady()).thenReturn(true);
         mockMvc.perform(get("/api/health/db")).andExpect(status().isOk());
         when(databaseHealthMapper.databaseName()).thenReturn("master");
         mockMvc.perform(get("/api/health/db")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void readinessReportsMissingMigrations() throws Exception {
+        when(databaseHealthMapper.databaseName()).thenReturn("ambulance_transfer");
+        mockMvc.perform(get("/api/health/db"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("数据库结构未就绪，请检查初始化和迁移脚本（01–06）"));
     }
 
     @Test

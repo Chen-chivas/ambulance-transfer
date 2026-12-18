@@ -1,0 +1,32 @@
+<view class="page">
+  <view class="card">
+    <view class="heading">转运路线</view>
+    <view class="hint">请确认具体院区、楼栋和入口。无位置权限时，可手动填写 WGS84 经纬度。</view>
+    <view wx:for="{{stops}}" wx:key="key" class="divider">
+      <view class="row">
+        <view class="stop {{item.key === 'dest' ? 'end' : ''}}">{{item.label}}</view>
+        <text class="action" wx:if="{{item.key === 'origin' && !pending}}" data-stop="origin" data-gps="true" bindtap="pick">用我的位置</text>
+        <text class="action" wx:if="{{!pending}}" data-stop="{{item.key}}" bindtap="pick">地图选点</text>
+      </view>
+      <input placeholder="填写详细地址" maxlength="255" data-field="{{item.key+'Address'}}" value="{{form[item.key+'Address']}}" disabled="{{pending || busy}}" bindinput="change"/>
+      <view class="row coordinates">
+        <input placeholder="纬度" maxlength="14" data-field="{{item.key+'Lat'}}" value="{{form[item.key+'Lat']}}" disabled="{{pending || busy}}" bindinput="change"/>
+        <input placeholder="经度" maxlength="14" data-field="{{item.key+'Lng'}}" value="{{form[item.key+'Lng']}}" disabled="{{pending || busy}}" bindinput="change"/>
+      </view>
+    </view>
+  </view>
+  <view class="card">
+    <view class="heading">联系人与服务</view>
+    <input placeholder="联系人姓名" maxlength="50" data-field="userName" value="{{form.userName}}" disabled="{{pending || busy}}" bindinput="change"/>
+    <input placeholder="联系电话" maxlength="30" data-field="userPhone" value="{{form.userPhone}}" disabled="{{pending || busy}}" bindinput="change"/>
+    <radio-group class="row levels" data-field="serviceLevel" bindchange="change">
+      <label><radio value="BASIC" color="#00796b" disabled="{{pending || busy}}" checked="{{form.serviceLevel === 'BASIC'}}"/>基础型</label>
+      <label><radio value="MONITORING" color="#00796b" disabled="{{pending || busy}}" checked="{{form.serviceLevel === 'MONITORING'}}"/>监护型（配护士）</label>
+    </radio-group>
+    <textarea placeholder="陪同人数、转运注意事项（选填）" maxlength="1000" data-field="patientNote" value="{{form.patientNote}}" disabled="{{pending || busy}}" bindinput="change"/>
+    <view class="hint">查看演示预估价后确认叫车，送达后按核实的实际载客里程结算。</view>
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+    <view class="hint" wx:if="{{pending}}">上次提交的结果待确认。请重试本次叫车，系统会核对原订单。</view>
+    <button class="primary" loading="{{busy || locating}}" disabled="{{busy || locating}}" bindtap="submit">{{pending ? '重试本次叫车' : '查看预估价并确认'}}</button>
+  </view>
+</view>
